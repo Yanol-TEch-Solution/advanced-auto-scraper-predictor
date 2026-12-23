@@ -1,0 +1,390 @@
+"use client";
+
+import type { CustomSeriesRenderItem, EChartsOption } from "echarts";
+import { useMemo, useState } from "react";
+import { ChartCard, type ChartTable } from "@/components/charts/ChartCard";
+import { EChart } from "@/components/charts/EChart";
+import {
+  CATEGORY_AXIS,
+  colorScale,
+  GRID,
+  INK,
+  LEGEND,
+  logUsdScale,
+  monthRange,
+  MUTED,
+  SERIES,
+  SUBMODULE_COLORS,
+  sum,
+  SURFACE,
+  tip,
+  TOOLTIP,
+  valueAxis,
+} from "@/components/charts/style";
+import { Segmented } from "@/components/Segmented";
+import { fmtCompactUsd, fmtCount, fmtDate, fmtDateTime, fmtHours, fmtMonth, fmtUsd } from "@/lib/format";
+import type { DayHourCell, MonthCategoryCell, Timeline, TreeNode, TrendPoint } from "@/lib/types";
+
+const LEVELS = ["Submodule", "Category", "Pharmacological class", "INN / generic"];
+
+function flatten(nodes: TreeNode[], path: string[] = []): ChartTable["rows"] {
+  return nodes.flatMap((node) => {
+    const here = [...path, node.name];
+    if (node.children.length > 0) return flatten(node.children, here);
+    return [[...LEVELS.map((_, level) => here[level] ?? "—"), fmtUsd(node.value)]];
+  });
+}
+
+/** White text is not readable on the orange of the devices, so each branch carries its own text colour. */
+function withLabelColor(node: TreeNode, color: string): object {
+  return {
+    ...node,
+    label: { color },
+    upperLabel: { color },
+    children: node.children.map((child) => withLabelColor(child, color)),
+  };
+}
+
+export function HierarchyChart({ tree }: { tree: TreeNode[] }) {
+  const [form, setForm] = useState<"treemap" | "sunburst">("treemap");
+  const option = useMemo<EChartsOption>(() => {
+    const data = tree.map((node) => ({
+      ...withLabelColor(node, node.name === "Medicines" ? "#fff" : INK),
+      itemStyle: { color: SUBMODULE_COLORS[node.name] ?? SERIES[2] },
+    }));
+    const tooltip: EChartsOption["tooltip"] = {
+      ...TOOLTIP,
+      trigger: "item",
+      formatter: (item) => {
+        const { name, value, treePathInfo } = item as unknown as {
+          name: string;
+          value: number;
+          treePathInfo: { name: string }[];
+        };
+        const parents = treePathInfo.slice(1, -1).map((parent) => parent.name);
+        return tip(name, [["Value", fmtUsd(value)], ...(parents.length ? [["In", parents.join(" › ")] as [string, string]] : [])]);
+      },
+    };
+    if (form === "treemap") {
+      return {
+        tooltip,
+        series: [
+          {
+            type: "treemap",
+            name: "All permits",
+            left: 0,
+            right: 0,
+            top: 0,
+            bottom: 32,
+            roam: false,
+            leafDepth: 2,
+            data,
+            breadcrumb: { bottom: 0, itemStyle: { color: GRID, textStyle: { color: INK } } },
+            label: { overflow: "truncate", formatter: ({ name, value }) => `${name}\n${fmtCompactUsd(Number(value))}` },
+            upperLabel: { show: true, height: 22 },
+            itemStyle: { borderColor: SURFACE, borderWidth: 2, gapWidth: 2 },
+            levels: [
+              { upperLabel: { show: false } },
+              { itemStyle: { borderColorSaturation: 0.6, borderWidth: 3, gapWidth: 2 } },
+              { colorSaturation: [0.55, 0.8], itemStyle: { gapWidth: 2, borderColorSaturation: 0.7 } },
+              { colorSaturation: [0.55, 0.8] },
+            ],
+          },
+        ],
+      };
+    }
+    return {
+      tooltip,
+      series: [
+        {
+          type: "sunburst",
+          data,
+          radius: ["14%", "96%"],
+          nodeClick: "rootToNode",
+          itemStyle: { borderColor: SURFACE, borderWidth: 1.5 },
+          label: { minAngle: 9, overflow: "truncate", width: 90, fontSize: 11 },
+        },
+      ],
+    };
+  }, [form, tree]);
+  return (
+    <ChartCard
+      title="What Is Imported"
+      description={`${LEVELS.join(" › ")}. Click a block to go deeper; click the ${form === "treemap" ? "path below" : "centre"} to go back.`}
+      controls={
+        <Segmented
+          label="Chart type"
+          value={form}
+          options={{ treemap: "Treemap", sunburst: "Sunburst" }}
+          onChange={setForm}
+        />
+      }
+      table={{ columns: [...LEVELS, "Value"], rows: flatten(tree) }}
+    >
+      <EChart option={option} height={540} label="USD value by product hierarchy" />
+    </ChartCard>
+  );
+}
+
+export function TrendChart({ points }: { points: TrendPoint[] }) {
+  const [form, setForm] = useState<"area" | "line">("area");
+  const option = useMemo<EChartsOption>(() => {
+    const months = monthRange(points.map((p) => p.month));
+    const names = Object.keys(SUBMODULE_COLORS).filter((name) => points.some((p) => p.series === name));
+    const measure = form === "area" ? "amountUsd" : "permits";
+    const format = form === "area" ? fmtUsd : fmtCount;
+    const values = new Map(points.map((p) => [`${p.series}|${p.month}`, p[measure]]));
+    return {
+      legend: LEGEND,
+      grid: { left: 56, right: 16, top: 36, bottom: 64 },
+      dataZoom: [{ type: "slider", height: 20, bottom: 4, borderColor: GRID, fillerColor: "rgba(37,125,224,0.12)" }],
+      tooltip: {
+        ...TOOLTIP,
+        trigger: "axis",
+        formatter: (params) => {
+          const items = params as { dataIndex: number; seriesName: string; value: number; color: string }[];
+          return tip(fmtMonth(months[items[0].dataIndex]), [
+            ...items.map((i) => [i.seriesName, format(i.value), i.color] as [string, string, string]),
+            ...(items.length > 1 ? [["Total", format(sum(items.map((i) => i.value)))] as [string, string]] : []),
+          ]);
+        },
+      },
+      xAxis: { ...CATEGORY_AXIS, boundaryGap: false, data: months.map(fmtMonth) },
+      yAxis: { type: "value", ...valueAxis(form === "area" ? fmtCompactUsd : fmtCount) },
+      series: names.map((name) => ({
+        name,
+        type: "line",
+        showSymbol: false,
+        lineStyle: { width: 2 },
+        itemStyle: { color: SUBMODULE_COLORS[name] },
+        ...(form === "area" && { stack: "total", areaStyle: { opacity: 0.35 } }),
+        data: months.map((month) => values.get(`${name}|${month}`) ?? 0),
+      })),
+    };
+  }, [form, points]);
+  return (
+    <ChartCard
+      title={form === "area" ? "Monthly Value" : "Monthly Permits"}
+      description={form === "area" ? "USD value by decision month, stacked." : "Number of permits by decision month."}
+      controls={
+        <Segmented
+          label="Measure"
+          value={form}
+          options={{ area: "Value (area)", line: "Permits (line)" }}
+          onChange={setForm}
+        />
+      }
+      table={{
+        columns: ["Month", "Submodule", "Value", "Permits"],
+        rows: points.map((p) => [fmtMonth(p.month), p.series, fmtUsd(p.amountUsd), fmtCount(p.permits)]),
+      }}
+    >
+      <EChart option={option} height={360} label="Monthly trend by submodule" />
+    </ChartCard>
+  );
+}
+
+export function MonthCategoryHeatmap({ cells }: { cells: MonthCategoryCell[] }) {
+  const option = useMemo<EChartsOption>(() => {
+    const shown = cells.filter((cell) => cell.amountUsd > 0);
+    const months = monthRange(shown.map((cell) => cell.month));
+    const totals = new Map<string, number>();
+    for (const cell of shown) totals.set(cell.category, (totals.get(cell.category) ?? 0) + cell.amountUsd);
+    const categories = [...totals.keys()].sort((a, b) => (totals.get(b) ?? 0) - (totals.get(a) ?? 0));
+    const monthIndex = new Map(months.map((month, index) => [month, index]));
+    const categoryIndex = new Map(categories.map((category, index) => [category, index]));
+    const logs = shown.map((cell) => Math.log10(cell.amountUsd));
+    return {
+      grid: { left: 210, right: 8, top: 4, bottom: 76 },
+      tooltip: {
+        ...TOOLTIP,
+        trigger: "item",
+        formatter: (item) => {
+          const cell = shown[(item as { dataIndex: number }).dataIndex];
+          return tip(cell.category, [[fmtMonth(cell.month), fmtUsd(cell.amountUsd)]]);
+        },
+      },
+      visualMap: logUsdScale(shown.map((cell) => cell.amountUsd), fmtCompactUsd),
+      xAxis: { ...CATEGORY_AXIS, data: months.map(fmtMonth) },
+      yAxis: {
+        ...CATEGORY_AXIS,
+        inverse: true,
+        data: categories,
+        axisLabel: { color: MUTED, width: 195, overflow: "truncate", interval: 0 },
+      },
+      series: [
+        {
+          type: "heatmap",
+          itemStyle: { borderColor: SURFACE, borderWidth: 1 },
+          data: shown.map((cell, index) => [
+            monthIndex.get(cell.month) ?? 0,
+            categoryIndex.get(cell.category) ?? 0,
+            logs[index],
+          ]),
+        },
+      ],
+    };
+  }, [cells]);
+  return (
+    <ChartCard
+      title="Value by Month and Category"
+      description="Darker is more USD value, on a logarithmic scale. White means no permits."
+      table={{
+        columns: ["Month", "Category", "Value"],
+        rows: cells.map((c) => [fmtMonth(c.month), c.category, fmtUsd(c.amountUsd)]),
+      }}
+    >
+      <EChart option={option} height={500} label="USD value by month and product category" />
+    </ChartCard>
+  );
+}
+
+const WEEKDAYS = ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun"];
+const HOURS = Array.from({ length: 24 }, (_, hour) => `${String(hour).padStart(2, "0")}:00`);
+
+export function DayHourHeatmap({ cells }: { cells: DayHourCell[] }) {
+  const option = useMemo<EChartsOption>(
+    () => ({
+      grid: { left: 44, right: 8, top: 4, bottom: 76 },
+      tooltip: {
+        ...TOOLTIP,
+        trigger: "item",
+        formatter: (item) => {
+          const cell = cells[(item as { dataIndex: number }).dataIndex];
+          return tip(`${WEEKDAYS[cell.weekday - 1]} ${HOURS[cell.hour]}`, [["Requests", fmtCount(cell.permits)]]);
+        },
+      },
+      visualMap: colorScale(0, Math.max(1, ...cells.map((cell) => cell.permits)), fmtCount),
+      xAxis: { ...CATEGORY_AXIS, data: HOURS },
+      yAxis: { ...CATEGORY_AXIS, inverse: true, data: WEEKDAYS },
+      series: [
+        {
+          type: "heatmap",
+          itemStyle: { borderColor: SURFACE, borderWidth: 2, borderRadius: 3 },
+          data: cells.map((cell) => [cell.hour, cell.weekday - 1, cell.permits]),
+        },
+      ],
+    }),
+    [cells]
+  );
+  return (
+    <ChartCard
+      title="When Permits Are Requested"
+      description="Number of requests by weekday and hour, Addis Ababa time."
+      table={{
+        columns: ["Day", "Hour", "Requests"],
+        rows: cells.map((c) => [WEEKDAYS[c.weekday - 1], HOURS[c.hour], fmtCount(c.permits)]),
+      }}
+    >
+      <EChart option={option} height={340} label="Requests by weekday and hour" />
+    </ChartCard>
+  );
+}
+
+/** One bar per row from value[1] to value[2]. */
+const renderBar: CustomSeriesRenderItem = (params, api) => {
+  const start = api.coord([api.value(1), api.value(0)]);
+  const end = api.coord([api.value(2), api.value(0)]);
+  const bandHeight = (api.size?.([0, 1]) as number[])[1];
+  const height = Math.min(14, bandHeight * 0.6);
+  const area = params.coordSys as unknown as { x: number; width: number };
+  const left = Math.max(start[0], area.x);
+  const right = Math.min(end[0], area.x + area.width);
+  return {
+    type: "rect",
+    shape: { x: left, y: start[1] - height / 2, width: Math.max(2, right - left), height, r: 4 },
+    style: { fill: api.visual("color") as string },
+  };
+};
+
+export function GanttChart({ timeline }: { timeline: Timeline }) {
+  const [kind, setKind] = useState<"permits" | "registrations">("permits");
+  const [now] = useState(() => Date.now());
+  const rows = useMemo(
+    () =>
+      kind === "permits"
+        ? timeline.permits.map((p) => ({
+            label: p.label,
+            start: p.requestedAt,
+            end: p.expiryAt,
+            details: [
+              ["Requested", fmtDateTime(p.requestedAt)],
+              ["Decided", fmtDateTime(p.decisionAt)],
+              ["Clearance", fmtHours((Date.parse(p.decisionAt) - Date.parse(p.requestedAt)) / 3_600_000)],
+              ["Expires", fmtDate(p.expiryAt)],
+            ] as [string, string][],
+          }))
+        : timeline.registrations.map((r) => ({
+            label: r.label,
+            start: r.registrationDate,
+            end: r.expiryDate,
+            details: [
+              ["Registered", fmtDate(r.registrationDate)],
+              ["Expires", fmtDate(r.expiryDate)],
+              ["Permit value", fmtUsd(r.amountUsd)],
+            ] as [string, string][],
+          })),
+    [kind, timeline]
+  );
+  const option = useMemo<EChartsOption>(
+    () => ({
+      grid: { left: 190, right: 24, top: 24, bottom: 24 },
+      tooltip: {
+        ...TOOLTIP,
+        trigger: "item",
+        formatter: (item) => {
+          const row = rows[(item as { dataIndex: number }).dataIndex];
+          return row ? tip(row.label, row.details) : "";
+        },
+      },
+      xAxis: { type: "time", ...valueAxis(() => ""), axisLabel: { color: MUTED, hideOverlap: true } },
+      yAxis: {
+        ...CATEGORY_AXIS,
+        inverse: true,
+        data: rows.map((row) => row.label),
+        axisLabel: { color: INK, width: 175, overflow: "truncate", interval: 0 },
+      },
+      series: [
+        {
+          type: "custom",
+          renderItem: renderBar,
+          encode: { x: [1, 2], y: 0 },
+          itemStyle: { color: SERIES[0] },
+          data: rows.map((row, index) => [index, Date.parse(row.start), Date.parse(row.end)]),
+          markLine: {
+            symbol: "none",
+            silent: true,
+            lineStyle: { color: INK, type: "dashed", width: 1.5 },
+            label: { formatter: "Today", color: INK, position: "start" },
+            data: [{ xAxis: now }],
+          },
+        },
+      ],
+    }),
+    [now, rows]
+  );
+  return (
+    <ChartCard
+      title={kind === "permits" ? "Permit Lifecycle" : "Product Registration Expiry"}
+      description={
+        kind === "permits"
+          ? "The largest permits by value, from request to expiry. Hover for the decision time."
+          : "The most imported products whose registration ends within the next 12 months."
+      }
+      controls={
+        <Segmented
+          label="Timeline of"
+          value={kind}
+          options={{ permits: "Permits", registrations: "Registrations" }}
+          onChange={setKind}
+        />
+      }
+      table={{
+        columns: [kind === "permits" ? "Permit" : "Product", "From", "To"],
+        rows: rows.map((row) => [row.label, fmtDate(row.start), fmtDate(row.end)]),
+      }}
+    >
+      <EChart option={option} height={Math.max(160, rows.length * 24 + 56)} label="Timeline bars" />
+    </ChartCard>
+  );
+}
