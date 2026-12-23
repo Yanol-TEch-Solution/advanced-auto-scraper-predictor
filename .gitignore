@@ -1,0 +1,15 @@
+.env
+runtime/
+data/
+__pycache__/
+*.pyc
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+*.egg-info/
+.idea/
+*.dump
+
+# web/ is its own git repository (created by create-next-app)
+web/
