@@ -44,7 +44,7 @@ export function LoginForm({ nextPath }: { nextPath: string }) {
         <CardDescription>
           {step === "password"
             ? "EFDA Import Permits Explorer"
-            : "Enter the 6-digit code from your authenticator app."}
+            : "Enter your 6-digit code."}
         </CardDescription>
       </CardHeader>
       <CardContent>

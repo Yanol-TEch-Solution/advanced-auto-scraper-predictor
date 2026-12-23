@@ -7,7 +7,9 @@ import psycopg
 import pyotp
 import pytest
 from fastapi.testclient import TestClient
+from pydantic import ValidationError
 
+from backend.core.config import BackendSettings, settings
 from backend.core.exceptions import ApiError
 from backend.core.rate_limit import SlidingWindowLimiter
 from tests.conftest import PASSWORD
@@ -75,6 +77,25 @@ def test_totp_code_works_only_once(client: TestClient, make_user: MakeUser) -> N
     login(client, user)
     replay = client.post("/api/v1/auth/mfa-verify", json={"code": code})
     assert replay.status_code == 401 and error_code(replay) == "INVALID_MFA_CODE"
+
+
+def test_fixed_code_works_only_when_configured(
+    client: TestClient, make_user: MakeUser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    user = make_user("VIEWER", mfa=True)
+
+    def sign_in_with(code: str) -> int:
+        login(client, user)
+        return client.post("/api/v1/auth/mfa-verify", json={"code": code}).status_code
+
+    assert sign_in_with("123456") == 401
+    monkeypatch.setattr(settings, "DEV_MFA_CODE", "123456")
+    assert [sign_in_with("123456"), sign_in_with("123456"), sign_in_with("654321")] == [200, 200, 401]
+
+
+def test_fixed_code_is_refused_on_a_deployed_site() -> None:
+    with pytest.raises(ValidationError, match="DEV_MFA_CODE must be empty"):
+        BackendSettings(DEV_MFA_CODE="123456", COOKIE_SECURE=True)  # type: ignore[call-arg]
 
 
 def test_mfa_without_a_challenge_is_rejected(client: TestClient) -> None:

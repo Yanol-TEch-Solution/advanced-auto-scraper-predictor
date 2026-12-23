@@ -25,6 +25,7 @@ TEST_URL = make_conninfo(scraper_settings.DATABASE_URL, dbname=TEST_DB)
 os.environ["DATABASE_URL"] = TEST_URL
 os.environ["JWT_SECRET"] = "test-only-secret-that-is-long-enough-000"
 os.environ["COOKIE_SECURE"] = "false"
+os.environ["DEV_MFA_CODE"] = ""
 
 MIGRATIONS = sorted((Path(__file__).parent.parent / "migrations").glob("*.sql"))
 PASSWORD = "correct horse battery"

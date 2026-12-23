@@ -1,4 +1,6 @@
-from pydantic import Field, SecretStr
+from typing import Self
+
+from pydantic import Field, SecretStr, model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -23,9 +25,17 @@ class BackendSettings(BaseSettings):
     MAX_FAILED_ATTEMPTS: int = 5
     LOCKOUT_MINUTES: int = 15
     TOTP_ISSUER: str = "EFDA Permits"
+    # Development only: a fixed 6-digit code accepted for every user. Empty means authenticator codes only.
+    DEV_MFA_CODE: str = Field(default="", pattern=r"^(\d{6})?$")
 
     DB_POOL_MIN: int = 2
     DB_POOL_MAX: int = 8
+
+    @model_validator(mode="after")
+    def _no_fixed_code_in_production(self) -> Self:
+        if self.DEV_MFA_CODE and self.COOKIE_SECURE:
+            raise ValueError("DEV_MFA_CODE must be empty when COOKIE_SECURE is true (a deployed site)")
+        return self
 
 
 settings = BackendSettings()  # type: ignore[call-arg]  # values come from the environment

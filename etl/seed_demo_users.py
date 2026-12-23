@@ -1,7 +1,7 @@
 """Create one demo user per role, for trying the app on a development machine.
 
     python -m etl.seed_demo_users            create the users, or give them new passwords
-    python -m etl.seed_demo_users --codes    print the current two-factor codes
+    python -m etl.seed_demo_users --codes    print the current authenticator codes (when DEV_MFA_CODE is off)
     python -m etl.seed_demo_users --remove   deactivate the users and sign them out
 
 Passwords are random and are written to runtime/demo-credentials.txt, which git ignores.
@@ -17,6 +17,7 @@ from pathlib import Path
 import psycopg
 import pyotp
 
+from backend.core.config import settings as backend_settings
 from backend.core.security import hash_password, totp_uri
 from backend.schemas.auth import Role
 from config.settings import settings
@@ -34,7 +35,8 @@ DEMO_USERS: list[tuple[Role, str, str]] = [
 
 
 def seed() -> None:
-    lines = ["Demo logins for development only. Current two-factor codes: python -m etl.seed_demo_users --codes", ""]
+    code = backend_settings.DEV_MFA_CODE or "run python -m etl.seed_demo_users --codes"
+    lines = ["Demo logins for development only.", ""]
     with psycopg.connect(settings.DATABASE_URL) as conn:
         for role, email, name in DEMO_USERS:
             password = secrets.token_urlsafe(12)
@@ -44,7 +46,8 @@ def seed() -> None:
                 f"{role}",
                 f"  Email:    {email}",
                 f"  Password: {password}",
-                f"  Two-factor key: {secret}",
+                f"  Two-factor code: {code}",
+                f"  Authenticator key (not needed while DEV_MFA_CODE is set): {secret}",
                 f"  {totp_uri(secret, email)}",
                 "",
             ]
@@ -57,7 +60,7 @@ def print_codes() -> None:
     if not CREDENTIALS_PATH.exists():
         sys.exit("No demo users yet. Run: python -m etl.seed_demo_users")
     text = CREDENTIALS_PATH.read_text(encoding="utf-8")
-    for email, secret in re.findall(r"Email: +(\S+).*?key: +(\S+)", text, flags=re.DOTALL):
+    for email, secret in re.findall(r"Email: +(\S+).*?Authenticator key[^:]*: +(\S+)", text, flags=re.DOTALL):
         print(f"{email:<24} {pyotp.TOTP(secret).now()}")
     print(f"Valid for {30 - int(time.time()) % 30} more seconds. Each code works once.")
 

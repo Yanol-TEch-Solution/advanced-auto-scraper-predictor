@@ -47,12 +47,18 @@ class SignIn:
 
 # The same answer for an unknown email, a wrong password and an inactive account.
 _BAD_CREDENTIALS = ApiError(401, "INVALID_CREDENTIALS", "Email or password is incorrect.")
-_BAD_CODE = ApiError(401, "INVALID_MFA_CODE", "That code is not valid. Enter the current code from your app.")
+_BAD_CODE = ApiError(401, "INVALID_MFA_CODE", "That code is not valid. Enter your current 6-digit code.")
 _LOCKED = ApiError(423, "ACCOUNT_LOCKED", f"Too many failed attempts. Try again in {settings.LOCKOUT_MINUTES} minutes.")
 
 
 def _is_locked(user: Row) -> bool:
     return user["locked_until"] is not None and user["locked_until"] > datetime.now(UTC)
+
+
+def _is_valid_code(user: Row, code: str) -> bool:
+    if settings.DEV_MFA_CODE and code == settings.DEV_MFA_CODE:
+        return True
+    return totp_verifier.verify(user["id"], user["totp_secret"], code)
 
 
 def _user_out(user: Row) -> UserOut:
@@ -109,7 +115,7 @@ async def verify_mfa(mfa_token: str, code: str, client: Client) -> SignIn:
             error = _BAD_CREDENTIALS
         elif _is_locked(user):
             error = _LOCKED
-        elif not totp_verifier.verify(user["id"], user["totp_secret"], code):
+        elif not _is_valid_code(user, code):
             await _fail(conn, user["id"])
             error = _BAD_CODE
         else:
