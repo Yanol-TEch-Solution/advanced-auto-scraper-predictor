@@ -64,6 +64,9 @@ export interface ChartClick {
   dataIndex: number;
 }
 
+/** False while the page hides the chart, for example when new filters are loading. */
+const hasSize = (element: HTMLElement) => element.clientWidth > 0 && element.clientHeight > 0;
+
 export function EChart({
   option,
   height,
@@ -78,13 +81,20 @@ export function EChart({
 }) {
   const containerRef = useRef<HTMLDivElement>(null);
   const chartRef = useRef<echarts.ECharts | null>(null);
+  const pendingOptionRef = useRef<EChartsOption | null>(null);
 
   useEffect(() => {
     const container = containerRef.current;
     if (!container) return;
     const chart = echarts.init(container);
     chartRef.current = chart;
-    const observer = new ResizeObserver(() => chart.resize());
+    // At zero size the map and the sankey have no scale, and ECharts throws on both.
+    const observer = new ResizeObserver(() => {
+      if (!hasSize(container)) return;
+      chart.resize();
+      if (pendingOptionRef.current) chart.setOption(pendingOptionRef.current, { notMerge: true });
+      pendingOptionRef.current = null;
+    });
     observer.observe(container);
     return () => {
       observer.disconnect();
@@ -95,8 +105,12 @@ export function EChart({
 
   useEffect(() => {
     const animation = !window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const fontFamily = containerRef.current ? getComputedStyle(containerRef.current).fontFamily : undefined;
-    chartRef.current?.setOption({ animation, textStyle: { fontFamily }, ...option }, { notMerge: true });
+    const container = containerRef.current;
+    if (!container) return;
+    const { fontFamily } = getComputedStyle(container);
+    const full = { animation, textStyle: { fontFamily }, ...option };
+    if (hasSize(container)) chartRef.current?.setOption(full, { notMerge: true });
+    pendingOptionRef.current = hasSize(container) ? null : full;
   }, [option]);
 
   useEffect(() => {
