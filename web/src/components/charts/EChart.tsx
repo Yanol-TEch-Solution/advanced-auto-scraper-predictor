@@ -98,6 +98,11 @@ export function EChart({
     observer.observe(container);
     return () => {
       observer.disconnect();
+      // ECharts paints heatmaps over several frames, and a frame left over after dispose() throws.
+      // Painting an empty chart cancels it.
+      const canvas = chart.getZr();
+      canvas.clear();
+      canvas.refreshImmediately();
       chart.dispose();
       chartRef.current = null;
     };
