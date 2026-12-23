@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useTransition } from "react";
+import { useEffect, useMemo, useState, useTransition, type KeyboardEvent } from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
 import {
@@ -23,6 +23,8 @@ import {
   Search,
   SlidersHorizontal,
 } from "lucide-react";
+import { EntityLink } from "@/components/EntityLink";
+import { Segmented } from "@/components/Segmented";
 import { Badge } from "@/components/ui/badge";
 import { Button, buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardFooter, CardHeader } from "@/components/ui/card";
@@ -51,18 +53,12 @@ import {
   TableHeader,
   TableRow,
 } from "@/components/ui/table";
-import type { FilterOptions, PermitListRow, PermitQueryParams } from "@/lib/types";
+import { fmtDate, STORAGE_LABELS } from "@/lib/format";
+import type { FilterOptions, PermitListRow } from "@/lib/types";
+import { PAGE_SIZES, type PermitQuery } from "@/lib/validators/permits";
 
 const ALL_VALUE = "__ALL__";
-
-function fmtDate(iso: string | null) {
-  if (!iso) return "—";
-  return new Date(iso).toLocaleDateString("en-US", {
-    year: "numeric",
-    month: "short",
-    day: "numeric",
-  });
-}
+const ACCESSORY_LABELS = { "": "Products & Accessories", true: "Accessories only", false: "Without accessories" };
 
 function fmtMoney(amount: number | null, symbol: string | null, currency: string | null) {
   if (amount == null) return "—";
@@ -91,12 +87,16 @@ export function PermitsDataTable({
   totalPages,
   query,
   filters,
+  canOpenEntities,
+  canExport,
 }: {
   rows: PermitListRow[];
   total: number;
   totalPages: number;
-  query: PermitQueryParams;
+  query: PermitQuery;
   filters: FilterOptions;
+  canOpenEntities: boolean;
+  canExport: boolean;
 }) {
   const router = useRouter();
   const [isPending, startTransition] = useTransition();
@@ -108,7 +108,11 @@ export function PermitsDataTable({
         query.from ||
         query.to ||
         query.minAmount ||
-        query.maxAmount
+        query.maxAmount ||
+        query.dosageForm ||
+        query.inn ||
+        query.storage ||
+        query.accessory
     )
   );
   const [columnVisibility, setColumnVisibility] = useState<VisibilityState>({
@@ -122,8 +126,8 @@ export function PermitsDataTable({
     setSearchInput(query.q);
   }, [query.q]);
 
-  const navigateWith = (patch: Partial<PermitQueryParams>) => {
-    const next: PermitQueryParams = { ...query, ...patch };
+  const navigateWith = (patch: Partial<PermitQuery>) => {
+    const next: PermitQuery = { ...query, ...patch };
     const sp = new URLSearchParams();
     Object.entries(next).forEach(([k, v]) => {
       if (v !== "" && v !== undefined && v !== null) {
@@ -131,12 +135,23 @@ export function PermitsDataTable({
         if (k === "pageSize" && v === 25) return;
         if (k === "sortBy" && v === "id") return;
         if (k === "sortDir" && v === "desc") return;
+        if (k === "currency" && v === "USD") return;
         sp.set(k, String(v));
       }
     });
     startTransition(() => {
       router.push(sp.toString() ? `/?${sp.toString()}` : "/");
     });
+  };
+
+  /** Applies a typed filter when the field is left, but only if it changed. */
+  const commit = (patch: Partial<PermitQuery>) => {
+    if (Object.entries(patch).some(([key, value]) => query[key as keyof PermitQuery] !== value)) {
+      navigateWith({ ...patch, page: 1 });
+    }
+  };
+  const blurOnEnter = (e: KeyboardEvent<HTMLInputElement>) => {
+    if (e.key === "Enter") e.currentTarget.blur();
   };
 
   useEffect(() => {
@@ -148,13 +163,13 @@ export function PermitsDataTable({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [searchInput]);
 
-  const toggleSort = (colId: string) => {
+  const toggleSort = (colId: PermitQuery["sortBy"]) => {
     const isSame = query.sortBy === colId;
     const nextDir = isSame && query.sortDir === "desc" ? "asc" : "desc";
     navigateWith({ sortBy: colId, sortDir: nextDir, page: 1 });
   };
 
-  const SortHeader = ({ id, label }: { id: string; label: string }) => {
+  const SortHeader = ({ id, label }: { id: PermitQuery["sortBy"]; label: string }) => {
     const active = query.sortBy === id;
     return (
       <Button
@@ -227,7 +242,9 @@ export function PermitsDataTable({
         header: () => <SortHeader id="agentName" label="Importer / Agent" />,
         cell: ({ row }) => (
           <div className="max-w-[230px] truncate font-medium" title={row.original.agentName ?? ""}>
-            {row.original.agentName ?? "—"}
+            <EntityLink kind="agents" id={canOpenEntities ? row.original.agentId : null}>
+              {row.original.agentName ?? "—"}
+            </EntityLink>
           </div>
         ),
       },
@@ -239,7 +256,9 @@ export function PermitsDataTable({
             className="max-w-[230px] truncate text-muted-foreground"
             title={row.original.supplierName ?? ""}
           >
-            {row.original.supplierName ?? "—"}
+            <EntityLink kind="suppliers" id={canOpenEntities ? row.original.supplierId : null}>
+              {row.original.supplierName ?? "—"}
+            </EntityLink>
           </div>
         ),
       },
@@ -262,10 +281,12 @@ export function PermitsDataTable({
       },
       {
         accessorKey: "amount",
-        header: () => <SortHeader id="amount" label="Amount" />,
+        header: () => <SortHeader id="amount" label={query.currency === "USD" ? "Amount (USD)" : "Amount"} />,
         cell: ({ row }) => (
           <span className="whitespace-nowrap font-semibold">
-            {fmtMoney(row.original.amount, row.original.currencySymbol, row.original.currency)}
+            {query.currency === "USD"
+              ? fmtMoney(row.original.amountUsd, "$", "USD")
+              : fmtMoney(row.original.amount, row.original.currencySymbol, row.original.currency)}
           </span>
         ),
       },
@@ -308,7 +329,7 @@ export function PermitsDataTable({
       },
     ],
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [query.sortBy, query.sortDir]
+    [query.sortBy, query.sortDir, query.currency, canOpenEntities]
   );
 
   const table = useReactTable({
@@ -336,11 +357,16 @@ export function PermitsDataTable({
         "to",
         "minAmount",
         "maxAmount",
+        "currency",
+        "dosageForm",
+        "inn",
+        "storage",
+        "accessory",
       ] as const
     ).forEach((k) => {
       if (query[k]) sp.set(k, query[k]);
     });
-    return `/api/permits/export?${sp.toString()}`;
+    return `/api/exports/csv?${sp.toString()}`;
   }, [query]);
 
   return (
@@ -363,7 +389,9 @@ export function PermitsDataTable({
             onValueChange={(v) => navigateWith({ status: !v || v === ALL_VALUE ? "" : v, page: 1 })}
           >
             <SelectTrigger className="w-[175px]">
-              <SelectValue placeholder="All Statuses" />
+              <SelectValue>
+                {filters.statuses.find((s) => s.code === query.status)?.label ?? "All Statuses"}
+              </SelectValue>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={ALL_VALUE}>All Statuses</SelectItem>
@@ -380,7 +408,7 @@ export function PermitsDataTable({
             onValueChange={(v) => navigateWith({ submodule: !v || v === ALL_VALUE ? "" : v, page: 1 })}
           >
             <SelectTrigger className="w-[140px]">
-              <SelectValue placeholder="All Types" />
+              <SelectValue>{query.submodule || "All Types"}</SelectValue>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={ALL_VALUE}>All Types</SelectItem>
@@ -397,7 +425,7 @@ export function PermitsDataTable({
             onValueChange={(v) => navigateWith({ port: !v || v === ALL_VALUE ? "" : v, page: 1 })}
           >
             <SelectTrigger className="w-[175px]">
-              <SelectValue placeholder="All Ports" />
+              <SelectValue>{query.port || "All Ports"}</SelectValue>
             </SelectTrigger>
             <SelectContent>
               <SelectItem value={ALL_VALUE}>All Ports</SelectItem>
@@ -444,9 +472,18 @@ export function PermitsDataTable({
             </DropdownMenuContent>
           </DropdownMenu>
 
-          <a href={exportUrl} className={buttonVariants({ variant: "outline" })}>
-            <Download className="mr-1.5 h-4 w-4" /> Export CSV
-          </a>
+          <Segmented
+            label="Currency of amounts"
+            value={query.currency}
+            options={{ USD: "USD", ORIGINAL: "Original" }}
+            onChange={(currency) => navigateWith({ currency, page: 1 })}
+          />
+
+          {canExport && (
+            <a href={exportUrl} className={buttonVariants({ variant: "outline" })}>
+              <Download className="mr-1.5 h-4 w-4" /> Export CSV
+            </a>
+          )}
 
           <Button
             type="button"
@@ -463,13 +500,13 @@ export function PermitsDataTable({
         {showAdvanced && (
           <>
             <Separator />
-            <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2 lg:grid-cols-6">
+            <div className="grid grid-cols-1 gap-3 pt-1 sm:grid-cols-2 lg:grid-cols-5">
               <Select
                 value={query.shipping || ALL_VALUE}
                 onValueChange={(v) => navigateWith({ shipping: !v || v === ALL_VALUE ? "" : v, page: 1 })}
               >
                 <SelectTrigger className="w-full text-xs">
-                  <SelectValue placeholder="All Shipping Modes" />
+                  <SelectValue>{query.shipping || "All Shipping Modes"}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value={ALL_VALUE}>All Shipping Modes</SelectItem>
@@ -486,7 +523,7 @@ export function PermitsDataTable({
                 onValueChange={(v) => navigateWith({ payment: !v || v === ALL_VALUE ? "" : v, page: 1 })}
               >
                 <SelectTrigger className="w-full text-xs">
-                  <SelectValue placeholder="All Payment Modes" />
+                  <SelectValue>{query.payment || "All Payment Modes"}</SelectValue>
                 </SelectTrigger>
                 <SelectContent>
                   <SelectItem value={ALL_VALUE}>All Payment Modes</SelectItem>
@@ -514,18 +551,89 @@ export function PermitsDataTable({
               />
               <Input
                 type="number"
+                key={`min-${query.minAmount}`}
+                min={0}
                 defaultValue={query.minAmount}
-                onBlur={(e) => navigateWith({ minAmount: e.target.value, page: 1 })}
-                placeholder="Min Amount"
+                onBlur={(e) => commit({ minAmount: e.target.value })}
+                onKeyDown={blurOnEnter}
+                placeholder={query.currency === "USD" ? "Min Amount (USD)" : "Min Amount (original)"}
                 className="text-xs"
               />
               <Input
                 type="number"
+                key={`max-${query.maxAmount}`}
+                min={0}
                 defaultValue={query.maxAmount}
-                onBlur={(e) => navigateWith({ maxAmount: e.target.value, page: 1 })}
-                placeholder="Max Amount"
+                onBlur={(e) => commit({ maxAmount: e.target.value })}
+                onKeyDown={blurOnEnter}
+                placeholder={query.currency === "USD" ? "Max Amount (USD)" : "Max Amount (original)"}
                 className="text-xs"
               />
+
+              <Select
+                value={query.dosageForm || ALL_VALUE}
+                onValueChange={(v) =>
+                  navigateWith({ dosageForm: !v || v === ALL_VALUE ? "" : v, page: 1 })
+                }
+              >
+                <SelectTrigger className="w-full text-xs" aria-label="Dosage form">
+                  <SelectValue>{query.dosageForm || "All Dosage Forms"}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL_VALUE}>All Dosage Forms</SelectItem>
+                  {filters.dosageForms.map((form) => (
+                    <SelectItem key={form} value={form}>
+                      {form}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+              <Input
+                type="text"
+                key={`inn-${query.inn}`}
+                defaultValue={query.inn}
+                onBlur={(e) => commit({ inn: e.target.value.trim() })}
+                onKeyDown={blurOnEnter}
+                placeholder="INN / generic, e.g. amoxicillin"
+                aria-label="INN or generic name"
+                className="text-xs"
+              />
+
+              <Select
+                value={query.storage || ALL_VALUE}
+                onValueChange={(v) =>
+                  navigateWith({ storage: !v || v === ALL_VALUE ? "" : (v as PermitQuery["storage"]), page: 1 })
+                }
+              >
+                <SelectTrigger className="w-full text-xs" aria-label="Storage">
+                  <SelectValue>{query.storage ? STORAGE_LABELS[query.storage] : "All Storage"}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL_VALUE}>All Storage</SelectItem>
+                  {Object.entries(STORAGE_LABELS).map(([value, label]) => (
+                    <SelectItem key={value} value={value}>
+                      {label}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+
+              <Select
+                value={query.accessory || ALL_VALUE}
+                onValueChange={(v) =>
+                  navigateWith({ accessory: !v || v === ALL_VALUE ? "" : (v as PermitQuery["accessory"]), page: 1 })
+                }
+              >
+                <SelectTrigger className="w-full text-xs" aria-label="Accessories">
+                  <SelectValue>{ACCESSORY_LABELS[query.accessory]}</SelectValue>
+                </SelectTrigger>
+                <SelectContent>
+                  <SelectItem value={ALL_VALUE}>{ACCESSORY_LABELS[""]}</SelectItem>
+                  <SelectItem value="true">{ACCESSORY_LABELS.true}</SelectItem>
+                  <SelectItem value="false">{ACCESSORY_LABELS.false}</SelectItem>
+                </SelectContent>
+              </Select>
             </div>
           </>
         )}
@@ -583,10 +691,10 @@ export function PermitsDataTable({
             onValueChange={(v) => navigateWith({ pageSize: Number(v), page: 1 })}
           >
             <SelectTrigger size="sm" className="w-[115px] text-xs">
-              <SelectValue />
+              <SelectValue>{query.pageSize} / page</SelectValue>
             </SelectTrigger>
             <SelectContent>
-              {[25, 50, 100].map((sz) => (
+              {PAGE_SIZES.map((sz) => (
                 <SelectItem key={sz} value={String(sz)}>
                   {sz} / page
                 </SelectItem>

@@ -12,23 +12,23 @@ export function KpiCards({
   const cards = [
     {
       label: "Total Permits",
-      value: kpis.total_permits.toLocaleString("en-US"),
+      value: kpis.totalPermits.toLocaleString("en-US"),
       sub:
-        filteredTotal !== kpis.total_permits
+        filteredTotal !== kpis.totalPermits
           ? `${filteredTotal.toLocaleString("en-US")} matching filters`
           : "All synced records",
       icon: FileCheck2,
     },
     {
       label: "Unique Importers / Agents",
-      value: kpis.unique_agents.toLocaleString("en-US"),
-      sub: "Distinct registered agent IDs",
+      value: kpis.uniqueAgents.toLocaleString("en-US"),
+      sub: "Spelling variants merged",
       icon: Building2,
     },
     {
       label: "Unique Suppliers",
-      value: kpis.unique_suppliers.toLocaleString("en-US"),
-      sub: "Distinct global suppliers",
+      value: kpis.uniqueSuppliers.toLocaleString("en-US"),
+      sub: "Spelling variants merged",
       icon: Globe2,
     },
     {
@@ -37,8 +37,8 @@ export function KpiCards({
         style: "currency",
         currency: "USD",
         maximumFractionDigits: 0,
-      }).format(kpis.total_usd),
-      sub: "Sum of USD-denominated permits",
+      }).format(kpis.totalUsd),
+      sub: "All currencies converted to USD",
       icon: DollarSign,
     },
   ];
