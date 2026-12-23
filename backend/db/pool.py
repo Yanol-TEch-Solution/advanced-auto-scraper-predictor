@@ -31,6 +31,8 @@ async def read_only() -> AsyncIterator[AsyncConnection[DictRow]]:
     """A transaction in which PostgreSQL rejects every write. All permit data is read through it."""
     async with pool.connection() as conn:
         await conn.execute("SET TRANSACTION READ ONLY")
+        # The 4 MB default spills the distinct counts to disk. At most DB_POOL_MAX of these run at once.
+        await conn.execute("SET LOCAL work_mem = '48MB'")
         yield conn
 
 

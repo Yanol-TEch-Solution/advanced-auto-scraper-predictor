@@ -1,3 +1,4 @@
+import asyncio
 from typing import Any
 
 from backend.core.exceptions import not_found
@@ -90,16 +91,26 @@ async def get_profile(kind: EntityKind, entity_id: int) -> EntityProfile:
     if header is None:
         raise not_found(kind[:-1].capitalize())
 
+    async def load_partners() -> list[PartnerTable]:
+        return [
+            PartnerTable(kind=p, rows=[PartnerRow(**row) for row in await repo.partners(kind, entity_id, p)])
+            for p in _PARTNERS[kind]
+        ]
+
+    totals, scorecard, trend, partners, prices = await asyncio.gather(
+        repo.totals(kind, entity_id),
+        repo.scorecard(kind, entity_id),
+        repo.trend(kind, entity_id),
+        load_partners(),
+        repo.price_comparisons(kind, entity_id),
+    )
     return EntityProfile(
         id=entity_id,
         kind=kind,
         **header,
-        totals=EntityTotals(**await repo.totals(kind, entity_id)),
-        scorecard=_scorecard(kind, await repo.scorecard(kind, entity_id)),
-        trend=[MonthValue(**row) for row in await repo.trend(kind, entity_id)],
-        partners=[
-            PartnerTable(kind=p, rows=[PartnerRow(**row) for row in await repo.partners(kind, entity_id, p)])
-            for p in _PARTNERS[kind]
-        ],
-        prices=[_comparison(row) for row in await repo.price_comparisons(kind, entity_id)],
+        totals=EntityTotals(**totals),
+        scorecard=_scorecard(kind, scorecard),
+        trend=[MonthValue(**row) for row in trend],
+        partners=partners,
+        prices=[_comparison(row) for row in prices],
     )

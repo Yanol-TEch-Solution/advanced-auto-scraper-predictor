@@ -339,17 +339,20 @@ async def registration_expiries(f: AnalyticsFilters) -> list[Row]:
 async def price_groups(pattern: str | None) -> list[Row]:
     return await fetch_all(
         """
-        SELECT li.product_id, li.presentation_id, li.pack_size, li.pack_unit, li.pack_parse_confidence,
-               p.brand_name, p.generic_name, COUNT(*) AS line_items,
-               COUNT(DISTINCT li.decision_month) AS months, COUNT(DISTINCT np.canonical_supplier_id) AS suppliers
-        FROM normalized_line_items li
+        SELECT g.*, p.brand_name, p.generic_name
+        FROM (SELECT li.product_id, li.presentation_id, li.pack_size, li.pack_unit,
+                     MIN(li.pack_parse_confidence) AS pack_parse_confidence, COUNT(*) AS line_items,
+                     COUNT(DISTINCT li.decision_month) AS months,
+                     COUNT(DISTINCT np.canonical_supplier_id) AS suppliers
+              FROM normalized_line_items li JOIN normalized_permits np USING (permit_id)
+              WHERE li.unit_price_usd > 0 AND li.decision_month IS NOT NULL
+                AND (%(pattern)s::text IS NULL OR li.product_id IN (
+                    SELECT product_id FROM normalized_products
+                    WHERE concat_ws(' ', brand_name, generic_name, inn_name) ILIKE %(pattern)s))
+              GROUP BY 1, 2, 3, 4
+              ORDER BY months DESC, line_items DESC, li.product_id LIMIT 25) g
         JOIN normalized_products p USING (product_id)
-        JOIN normalized_permits np USING (permit_id)
-        WHERE li.unit_price_usd > 0 AND li.decision_month IS NOT NULL
-          AND (%(pattern)s::text IS NULL OR concat_ws(' ', p.brand_name, p.generic_name, p.inn_name) ILIKE %(pattern)s)
-        GROUP BY li.product_id, li.presentation_id, li.pack_size, li.pack_unit, li.pack_parse_confidence,
-                 p.brand_name, p.generic_name
-        ORDER BY months DESC, line_items DESC, li.product_id LIMIT 25
+        ORDER BY g.months DESC, g.line_items DESC, g.product_id
         """,
         {"pattern": pattern},
     )
@@ -381,8 +384,8 @@ async def clearance_histogram(f: AnalyticsFilters, ports: list[str], low: float,
                    percentile_cont(0.25) WITHIN GROUP (ORDER BY clearance_hours) AS q1,
                    percentile_cont(0.5) WITHIN GROUP (ORDER BY clearance_hours) AS median,
                    percentile_cont(0.75) WITHIN GROUP (ORDER BY clearance_hours) AS q3,
-                   array_agg(LEAST(GREATEST(width_bucket(log(GREATEST(clearance_hours, 1e-9)),
-                             %(low)s::numeric, %(high)s::numeric, %(bins)s), 1), %(bins)s)) AS buckets
+                   array_agg(LEAST(GREATEST(width_bucket(log(GREATEST(clearance_hours, 1e-9)::float8),
+                             %(low)s::float8, %(high)s::float8, %(bins)s), 1), %(bins)s)) AS buckets
             FROM normalized_permits np
             WHERE clearance_hours IS NOT NULL AND port_short = ANY(%(ports)s) AND {}
             GROUP BY 1 ORDER BY 1
@@ -412,7 +415,7 @@ async def order_size_histogram(f: AnalyticsFilters) -> list[Row]:
         SQL(
             """
             SELECT CASE WHEN amount_usd > 0
-                        THEN LEAST(GREATEST(width_bucket(log(amount_usd), 1, 9, 32), 1), 32) END AS bucket,
+                        THEN LEAST(GREATEST(width_bucket(log(amount_usd::float8), 1, 9, 32), 1), 32) END AS bucket,
                    COUNT(*) AS permits
             FROM normalized_permits np WHERE {} GROUP BY 1 ORDER BY 1
             """
