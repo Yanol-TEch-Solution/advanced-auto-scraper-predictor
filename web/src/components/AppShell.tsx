@@ -11,7 +11,10 @@ import { hasRole, type User } from "@/lib/types";
 export function AppShell({ user, children }: { user: User; children: ReactNode }) {
   const links = [
     { href: "/", label: "Permits" },
-    { href: "/analytics", label: "Analytics" },
+    { href: "/analytics/overview", label: "Overview & Rankings" },
+    { href: "/analytics/geography", label: "Geography & Flows" },
+    { href: "/analytics/trends", label: "Hierarchy & Trends" },
+    { href: "/analytics/pricing", label: "Pricing & Distributions" },
     ...(hasRole(user.role, "DATA_SCIENTIST")
       ? [
           { href: "/admin/users", label: "Users" },
