@@ -228,7 +228,7 @@ export function MonthCategoryHeatmap({ cells }: { cells: MonthCategoryCell[] }) 
   return (
     <ChartCard
       title="Value by Month and Category"
-      description="Darker is more USD value, on a logarithmic scale. White means no permits."
+      description="Darker is more USD value, on a logarithmic scale. White means no USD value."
       table={{
         columns: ["Month", "Category", "Value"],
         rows: cells.map((c) => [fmtMonth(c.month), c.category, fmtUsd(c.amountUsd)]),

@@ -7,6 +7,7 @@ import type {
   BrokerMatrix,
   BulletMonth,
   CountryFlow,
+  Coverage,
   DayHourCell,
   Distributions,
   Funnel,
@@ -30,9 +31,15 @@ import {
 } from "@/lib/validators/analytics";
 
 /*
- * One action per tab. Next.js runs a client's Server Actions one after another, so an action per
+ * One action per page. Next.js runs a client's Server Actions one after another, so an action per
  * chart would load them in a queue; inside one action the requests run side by side.
  */
+
+export async function getCoverageAction(filters: AnalyticsFilters): Promise<ActionResult<Coverage>> {
+  return validated(analyticsFiltersSchema, filters, (query) =>
+    backendJson<Coverage>("/analytics/coverage", { query })
+  );
+}
 
 export interface OverviewData {
   kpis: Kpis;

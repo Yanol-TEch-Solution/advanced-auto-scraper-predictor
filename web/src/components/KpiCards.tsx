@@ -38,7 +38,7 @@ export function KpiCards({
         currency: "USD",
         maximumFractionDigits: 0,
       }).format(kpis.totalUsd),
-      sub: "All currencies converted to USD",
+      sub: "Permits priced in USD, nothing converted",
       icon: DollarSign,
     },
   ];

@@ -1,7 +1,4 @@
-"""Labels for source IDs that the API returns without a name.
-
-The permits payload carries only `manufacturer.countryID` and `product.productCategoryID`.
-"""
+"""Country names for `manufacturer.countryID`, which the API returns without a name."""
 
 # countryID -> (ISO 3166-1 alpha-2, name). Taken from the supplier addresses in the same
 # payloads, which do carry both the ID and the country object.
@@ -94,42 +91,3 @@ def manufacturer_country(country_id: int | None) -> tuple[str | None, str | None
     foreign company (Shanghai General, CSPC, MSD, ...), so it is treated as unknown.
     """
     return COUNTRIES.get(country_id or 0, (None, None))
-
-
-# productCategoryID -> label. The IDs follow the GMDN device categories shifted by one
-# (ID 2 = GMDN 01), which matches the products filed under each of them.
-PRODUCT_CATEGORIES: dict[int, str] = {
-    1: "Medicines",
-    2: "Active Implantable Devices",
-    3: "Anaesthetic & Respiratory Devices",
-    4: "Dental Devices",
-    5: "Electromechanical Medical Devices",
-    6: "Hospital Hardware",
-    7: "In Vitro Diagnostics",
-    8: "Non-active Implantable Devices",
-    9: "Ophthalmic & Optical Devices",
-    10: "Reusable Devices",
-    11: "Single-use Devices",
-    12: "Assistive Products",
-    13: "Diagnostic & Therapeutic Radiation Devices",
-    14: "Complementary Therapy Devices",
-    15: "Biologically Derived Devices",
-    16: "Healthcare Facility Products",
-    17: "Laboratory Equipment",
-    18: "Other Devices",
-}
-_MEDICAL_DEVICE_TYPE = 5
-
-
-def product_category(category_id: int | None, product_type_id: int | None) -> str:
-    if category_id in PRODUCT_CATEGORIES:
-        return PRODUCT_CATEGORIES[category_id]
-    return "Uncategorized Devices" if product_type_id == _MEDICAL_DEVICE_TYPE else "Medicines"
-
-
-# adminRouteID is also unnamed in the payload; only IDs whose products leave no doubt are labelled.
-ADMIN_ROUTES: dict[int, str] = {91: "Oral"}
-
-
-def admin_route(route_id: int | None) -> str | None:
-    return None if route_id is None else ADMIN_ROUTES.get(route_id, f"Route {route_id}")

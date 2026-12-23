@@ -149,6 +149,18 @@ export interface PermitDetail {
 
 // Analytics
 
+/** Permits in one currency, with the amount in that currency. */
+export interface CurrencyTotal {
+  currency: string;
+  permits: number;
+  amount: number;
+}
+
+export interface Coverage {
+  allPermits: number;
+  currencies: CurrencyTotal[];
+}
+
 export interface Kpis {
   permits: number;
   lineItems: number;
@@ -159,7 +171,7 @@ export interface Kpis {
   manufacturers: number;
   brokerPermits: number;
   medianClearanceHours: number | null;
-  originalTotals: { currency: string; amount: number }[];
+  originalTotals: CurrencyTotal[];
 }
 
 export interface RankedEntity {

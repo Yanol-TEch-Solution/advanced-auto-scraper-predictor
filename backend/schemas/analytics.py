@@ -41,7 +41,15 @@ class PriceQuery(InputDto):
 
 class CurrencyTotal(Dto):
     currency: str
+    permits: int
     amount: float
+
+
+class Coverage(Dto):
+    """Which permits the figures on a page are made of."""
+
+    all_permits: int
+    currencies: list[CurrencyTotal]
 
 
 class Kpis(Dto):

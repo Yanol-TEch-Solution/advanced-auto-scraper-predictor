@@ -139,23 +139,23 @@ RAW_PERMITS = [
     make_permit(1, [make_item(1, 10.0)]),
     make_permit(2, [make_item(2, 12.0)], requested="2025-03-20T06:00:00Z", decided="2025-03-21T06:00:00Z"),
     make_permit(3, [make_item(3, 8.0)], requested="2025-04-01T06:00:00Z", decided="2025-04-01T07:00:00Z"),
-    # A Dubai broker selling the same Indian product at three times the price, paid in dirhams.
+    # A Dubai broker selling the same Indian product at three times the price.
     make_permit(
         4,
-        [make_item(4, 110.175)],
+        [make_item(4, 30.0)],
         supplier=(21, "GULF TRADERS", "AE", "United Arab Emirates"),
-        currency="AED",
         decided="2025-04-02T06:00:00Z",
         requested="2025-04-01T06:00:00Z",
         port=("MJO", "Modjo Entry and Exit port", "Mojo"),
     ),
     make_permit(5, [make_item(5, 50.0, **COLD), make_item(6, 1.0)], agent=(11, "ZAF Pharmaceuticals"), freight=505.0),
-    # Unknown manufacturer country, near-duplicate agent name, no decision date.
+    # Unknown manufacturer country, near-duplicate agent name, no decision date, priced in dirhams.
     make_permit(
         6,
         [make_item(7, 5.0, manufacturer=(31, "SHANGHAI GENERAL", 1))],
         agent=(12, "MICRO PHARMA P.L.C."),
         decided=None,
+        currency="AED",
         submodule=("MD", "Medical Devices"),
     ),
 ]

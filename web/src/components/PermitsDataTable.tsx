@@ -284,7 +284,8 @@ export function PermitsDataTable({
         header: () => <SortHeader id="amount" label={query.currency === "USD" ? "Amount (USD)" : "Amount"} />,
         cell: ({ row }) => (
           <span className="whitespace-nowrap font-semibold">
-            {query.currency === "USD"
+            {/* Nothing is converted, so a permit in another currency shows its own amount. */}
+            {query.currency === "USD" && row.original.amountUsd !== null
               ? fmtMoney(row.original.amountUsd, "$", "USD")
               : fmtMoney(row.original.amount, row.original.currencySymbol, row.original.currency)}
           </span>

@@ -21,9 +21,8 @@ from psycopg import sql
 from psycopg.types.json import set_json_loads
 
 from etl.entity_resolver import CanonicalEntity, EntityType, RawEntity, resolve_entities
-from etl.fx_loader import FxTable, iso_currency, seed_fx_rates
 from etl.pack_parser import classify_storage, parse_dosage, parse_pack
-from etl.reference_data import admin_route, manufacturer_country, product_category, supplier_country
+from etl.reference_data import manufacturer_country, supplier_country
 
 BATCH_SIZE = 500
 Json = dict[str, Any]
@@ -35,7 +34,7 @@ PERMIT_COLUMNS = (
     "permit_id", "import_permit_number", "application_id", "performa_invoice_number", "esw_tracker_id", "is_esw",
     "raw_agent_id", "raw_supplier_id", "supplier_country_code", "supplier_country_name",
     "submodule_code", "submodule_name", "status_code", "status_name", "port_code", "port_name", "port_short",
-    "shipping_mode", "payment_mode", "original_currency", "fx_rate_to_usd", "original_amount", "amount_usd",
+    "shipping_mode", "payment_mode", "original_currency", "original_amount", "amount_usd",
     "product_subtotal_usd", "freight_usd", "freight_pct", "insurance_usd", "discount_usd", "ancillary_costs_usd",
     "line_item_count", "is_broker_intermediated", "requested_at", "assigned_at", "decision_at", "expiry_at",
     "clearance_hours", "decision_month",
@@ -82,8 +81,18 @@ def day(value: Any) -> date | None:
     return parsed.date() if parsed else None
 
 
-def _times(amount: Decimal | None, rate: Decimal | None) -> Decimal | None:
-    return None if amount is None or rate is None else amount * rate
+# The source API uses display names for some currencies.
+_ISO_CODES = {"EURO": "EUR", "POUND": "GBP", "BIRR": "ETB"}
+
+
+def iso_currency(short_name: str | None) -> str | None:
+    code = text(short_name)
+    return _ISO_CODES.get(code.upper(), code.upper()) if code else None
+
+
+def _in_usd(amount: Decimal | None, currency: str | None) -> Decimal | None:
+    """Only amounts stated in USD. The source has no exchange rates, so nothing is converted."""
+    return amount if currency == "USD" else None
 
 
 def _sum(values: Iterator[Decimal | None]) -> Decimal | None:
@@ -98,6 +107,7 @@ class NameCounts:
     entities: Counter[RawEntity] = field(default_factory=Counter)
     inn: dict[int, Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
     pharma_class: dict[int, Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
+    category: dict[int, Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
 
     def add_entity(
         self, kind: EntityType, source_id: int | None, name: str | None, country: tuple[str | None, str | None]
@@ -120,6 +130,8 @@ def product_row(product: Json) -> tuple[Any, ...]:
     dosage = parse_dosage(strength, dosage_unit, product.get("fullItemName"))
     storage = text(product.get("storageCondition"))
     pharma_id = product.get("pharmacologicalClassificationID")
+    category_id = product.get("productCategoryID")
+    route_id = product.get("adminRouteID")
     generic = text(product.get("genericName"))
     atc_codes = [c for a in product.get("productATCs") or [] if (c := text(a.get("atcCode") or a.get("code")))]
     return (
@@ -132,14 +144,14 @@ def product_row(product: Json) -> tuple[Any, ...]:
         " ".join(generic.upper().split()) if generic else None,
         product.get("hsCodeID"),
         text(product.get("hsCode")),
-        product_category(product.get("productCategoryID"), product.get("productTypeID")),
+        "No category" if category_id is None else f"Category {category_id}",
         f"Class {pharma_id}" if pharma_id is not None else None,
         atc_codes,
         " ".join(dosage_form.upper().split()) if dosage_form else None,
         strength,
         dosage.value,
         dosage.unit,
-        admin_route(product.get("adminRouteID")),
+        None if route_id is None else f"Route {route_id}",
         storage,
         classify_storage(storage),
         text(product.get("shelfLifeStr")) or text(product.get("shelfLife")),
@@ -150,7 +162,7 @@ def product_row(product: Json) -> tuple[Any, ...]:
     )
 
 
-def add_permit(batch: Batch, names: NameCounts, fx: FxTable, row: tuple[Any, ...]) -> None:
+def add_permit(batch: Batch, names: NameCounts, row: tuple[Any, ...]) -> None:
     permit_id, permit_number, application_id, esw_tracker_id, summary, detail = row
     agent, supplier = detail.get("agent") or {}, detail.get("supplier") or {}
     port, status = detail.get("portOfEntry") or {}, detail.get("importPermitStatus") or {}
@@ -164,9 +176,7 @@ def add_permit(batch: Batch, names: NameCounts, fx: FxTable, row: tuple[Any, ...
     requested_at = timestamp(summary.get("requestedDate") or detail.get("requestedDate"))
     decision_at = timestamp(summary.get("decisionDate"))
     decision_month = decision_at.astimezone(UTC).date().replace(day=1) if decision_at else None
-    rate_month = decision_month or (requested_at.date().replace(day=1) if requested_at else None)
     currency = iso_currency((detail.get("currency") or {}).get("shortName") or summary.get("currencySH"))
-    rate = fx.usd_rate(currency, rate_month)
 
     items: list[Json] = detail.get("importPermitDetails") or []
     is_broker = False
@@ -179,6 +189,8 @@ def add_permit(batch: Batch, names: NameCounts, fx: FxTable, row: tuple[Any, ...
                 names.inn[product["innid"]][generic] += 1
             if product.get("pharmacologicalClassificationID") is not None:
                 names.pharma_class[product["pharmacologicalClassificationID"]][generic] += 1
+            if product.get("productCategoryID") is not None:
+                names.category[product["productCategoryID"]][generic] += 1
 
         manufacturer = (item.get("manufacturerAddress") or {}).get("manufacturer") or {}
         mfg_code, mfg_country_name = manufacturer_country(manufacturer.get("countryID"))
@@ -191,7 +203,7 @@ def add_permit(batch: Batch, names: NameCounts, fx: FxTable, row: tuple[Any, ...
         presentation = product.get("presentation") or product.get("containerType")
         pack = parse_pack(presentation, product.get("fullItemName"), product.get("description"))
         unit_price = number(item.get("unitPrice"))
-        unit_price_usd = _times(unit_price, rate)
+        unit_price_usd = _in_usd(unit_price, currency)
         batch.line_items.append(
             (
                 item["id"],
@@ -210,7 +222,7 @@ def add_permit(batch: Batch, names: NameCounts, fx: FxTable, row: tuple[Any, ...
                 unit_price,
                 unit_price_usd,
                 None if unit_price_usd is None else unit_price_usd / pack.size,
-                _times(number(item.get("amount")), rate),
+                _in_usd(number(item.get("amount")), currency),
                 decision_month,
             )
         )
@@ -242,15 +254,14 @@ def add_permit(batch: Batch, names: NameCounts, fx: FxTable, row: tuple[Any, ...
             text((detail.get("shippingMethod") or {}).get("shortName")),
             text((detail.get("paymentMode") or {}).get("shortName")),
             currency,
-            rate,
             amount,
-            _times(amount, rate),
-            _times(subtotal, rate),
-            _times(freight, rate),
+            _in_usd(amount, currency),
+            _in_usd(subtotal, currency),
+            _in_usd(freight, currency),
             freight / subtotal * 100 if freight is not None and subtotal else None,
-            _times(number(detail.get("insurance")), rate),
-            _times(number(detail.get("discount")), rate),
-            _times(ancillary, rate),
+            _in_usd(number(detail.get("insurance")), currency),
+            _in_usd(number(detail.get("discount")), currency),
+            _in_usd(ancillary, currency),
             len(items),
             is_broker,
             requested_at,
@@ -376,10 +387,10 @@ def assign_canonical_ids(conn: psycopg.Connection, entities: list[CanonicalEntit
 
 
 def label_products(conn: psycopg.Connection, names: NameCounts) -> None:
-    """Give each INN and pharmacological class one label.
+    """Give each INN, pharmacological class and category one label.
 
-    The source has only IDs for both, so an INN takes its most used generic name, and a class
-    is shown as its ID plus its most used ingredient ("Class 68 (e.g. METRONIDAZOLE)").
+    The source has only IDs for them. An INN takes its most used generic name; a class or a
+    category is its ID plus its most used generic name ("Class 68 (e.g. METRONIDAZOLE)").
     """
 
     def top(counts: Counter[str]) -> str:
@@ -390,10 +401,14 @@ def label_products(conn: psycopg.Connection, names: NameCounts) -> None:
             "UPDATE normalized_products SET inn_name = %s WHERE inn_id = %s AND inn_name IS DISTINCT FROM %s",
             [(top(c), inn_id, top(c)) for inn_id, c in names.inn.items()],
         )
-        cur.executemany(
-            "UPDATE normalized_products SET pharmacological_class = %s WHERE pharmacological_class = %s",
-            [(f"Class {i} (e.g. {top(c)[:60]})", f"Class {i}") for i, c in names.pharma_class.items()],
-        )
+        for column, word, groups in (
+            ("pharmacological_class", "Class", names.pharma_class),
+            ("product_category", "Category", names.category),
+        ):
+            cur.executemany(
+                sql.SQL("UPDATE normalized_products SET {0} = %s WHERE {0} = %s").format(sql.Identifier(column)),
+                [(f"{word} {i} (e.g. {top(c)[:60]})", f"{word} {i}") for i, c in groups.items()],
+            )
 
 
 def refresh_views(conn: psycopg.Connection) -> None:
@@ -413,11 +428,10 @@ def run(database_url: str) -> dict[str, int]:
         psycopg.connect(database_url, autocommit=True) as target,
     ):
         set_json_loads(orjson.loads, source)
-        fx = seed_fx_rates(target)
         for rows in read_permits(source):
             batch = Batch()
             for row in rows:
-                add_permit(batch, names, fx, row)
+                add_permit(batch, names, row)
             write_batch(target, batch)
             done += len(rows)
             print(f"normalized {done} permits ({time.monotonic() - started:.0f}s)", flush=True)

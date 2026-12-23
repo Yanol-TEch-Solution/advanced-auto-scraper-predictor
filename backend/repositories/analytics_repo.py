@@ -99,17 +99,24 @@ async def kpis(f: AnalyticsFilters) -> Row:
     return row | manufacturers
 
 
-async def original_totals(f: AnalyticsFilters) -> list[Row]:
+async def currency_totals(f: AnalyticsFilters) -> list[Row]:
+    """Matching permits per currency, in that currency. Only USD goes into the USD figures."""
     return await fetch_all(
-        _monthly(f)
-        + SQL(
+        SQL(
             """
-            SELECT original_currency AS currency, SUM(original_amount) AS amount FROM t
-            WHERE original_currency IS NOT NULL AND {} GROUP BY 1 ORDER BY SUM(amount_usd) DESC
+            SELECT COALESCE(original_currency, 'Unknown') AS currency, COUNT(*) AS permits,
+                   COALESCE(SUM(original_amount), 0) AS amount
+            FROM normalized_permits np WHERE {} GROUP BY 1 ORDER BY 2 DESC, 1
             """
-        ).format(_month_range("t", f)),
+        ).format(_permit_where(f)),
         _params(f),
     )
+
+
+async def count_permits() -> int:
+    row = await fetch_one("SELECT COUNT(*) AS permits FROM normalized_permits")
+    assert row is not None
+    return int(row["permits"])
 
 
 async def ranking(entity: str, f: AnalyticsFilters) -> list[Row]:
@@ -150,7 +157,7 @@ async def port_breakdown(by: str, f: AnalyticsFilters) -> list[Row]:
             """
             SELECT COALESCE(port_short, 'Unknown') AS category, COALESCE({}, 'Unknown') AS series,
                    COALESCE(SUM(amount_usd), 0) AS amount_usd, SUM(permit_count) AS permits
-            FROM t WHERE {} GROUP BY 1, 2 ORDER BY 3 DESC
+            FROM t WHERE {} GROUP BY 1, 2 ORDER BY 3 DESC, 4 DESC
             """
         ).format(Identifier(series), _month_range("t", f)),
         _params(f),

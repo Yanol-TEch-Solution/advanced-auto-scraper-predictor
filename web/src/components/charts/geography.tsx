@@ -158,7 +158,7 @@ export function WorldMap({ flows, selected }: { flows: CountryFlow[]; selected: 
   return (
     <ChartCard
       title="Value by Manufacturer Country"
-      description="Click a country to filter every chart on all tabs by it. Click it again to clear."
+      description="Click a country to filter by it, here and on the other analytics pages. Click it again to clear."
       table={flowTable(flows)}
     >
       {isReady ? (

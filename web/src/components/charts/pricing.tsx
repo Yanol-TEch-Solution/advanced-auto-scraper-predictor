@@ -333,7 +333,7 @@ export function HistogramChart({ distributions }: { distributions: Distributions
   );
   const excluded =
     histogram.excluded > 0
-      ? ` ${fmtCount(histogram.excluded)} permits ${kind === "orders" ? "without an amount" : "that state no freight"} are left out.`
+      ? ` ${fmtCount(histogram.excluded)} permits ${kind === "orders" ? "without a USD amount" : "that state no freight"} are left out.`
       : "";
   return (
     <ChartCard

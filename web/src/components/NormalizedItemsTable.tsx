@@ -11,8 +11,8 @@ export function NormalizedItemsTable({ items, canOpenEntities }: { items: Permit
       <CardHeader className="border-b px-5 py-4">
         <CardTitle className="text-base">Pack-Normalized Prices ({items.length})</CardTitle>
         <CardDescription className="text-xs">
-          Prices in USD, per invoiced unit and per single unit inside the pack. &ldquo;Assumed&rdquo; means the source
-          gives no pack size, so one unit is used.
+          USD prices, per invoiced unit and per single unit inside the pack. &ldquo;Assumed&rdquo; means the source
+          gives no pack size, so one unit is used. Permits in other currencies are not converted and show a dash.
         </CardDescription>
       </CardHeader>
       <CardContent className="p-0">

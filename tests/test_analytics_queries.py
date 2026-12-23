@@ -37,13 +37,14 @@ def one(db: psycopg.Connection, query: str) -> tuple[Any, ...]:
 
 
 def test_etl_normalizes_amounts_and_packs(db: psycopg.Connection) -> None:
-    amount, rate, currency, hours = one(
-        db,
-        """SELECT amount_usd, fx_rate_to_usd, original_currency, clearance_hours
-           FROM normalized_permits WHERE permit_id = 4""",
+    query = "SELECT amount_usd, original_amount, original_currency, clearance_hours FROM normalized_permits"
+    assert one(db, f"{query} WHERE permit_id = 4") == (3000, 3000, "USD", 24)
+    # Nothing is converted: a permit in another currency has no USD amount.
+    assert one(db, f"{query} WHERE permit_id = 6") == (None, 500, "AED", None)
+    assert one(db, "SELECT unit_price_usd, line_amount_usd FROM normalized_line_items WHERE line_item_id = 7") == (
+        None,
+        None,
     )
-    assert float(amount) == pytest.approx(3000, rel=1e-6)  # 11,017.5 AED at the 3.6725 peg
-    assert (float(rate), currency, float(hours)) == (pytest.approx(1 / 3.6725), "AED", 24.0)
     pack, unit, confidence, unit_price, base = one(
         db,
         """SELECT pack_size, pack_unit, pack_parse_confidence, unit_price_usd, base_unit_price_usd
@@ -102,9 +103,9 @@ def test_etl_source_connection_cannot_write(database: str) -> None:
         ({"dosageForm": "CAPSULE", "accessory": "true"}, []),
         ({"from": "2025-04-01", "to": "2025-04-01"}, [3]),
         ({"minAmount": 2000}, [5, 4]),
-        ({"minAmount": 11000, "currency": "ORIGINAL"}, [4]),
-        ({"minAmount": 11000, "currency": "USD"}, []),
-        ({"sortBy": "amount", "sortDir": "asc"}, [6, 3, 1, 2, 4, 5]),
+        ({"maxAmount": 600, "currency": "ORIGINAL"}, [6]),
+        ({"maxAmount": 600, "currency": "USD"}, []),
+        ({"sortBy": "amount", "sortDir": "asc"}, [3, 1, 2, 4, 5, 6]),
         ({"sortBy": "decisionDate", "sortDir": "desc"}, [4, 3, 2, 5, 1, 6]),
         ({"pageSize": 10, "page": 2}, []),
     ],
@@ -147,8 +148,8 @@ def test_csv_cells_cannot_start_a_formula() -> None:
 
 # --- Analytics -------------------------------------------------------------------------------
 
-# USD by permit: 1,000 / 1,200 / 800 / 3,000 / 5,100 / 500
-TOTAL = 11_600
+# USD by permit: 1,000 / 1,200 / 800 / 3,000 / 5,100. The sixth is in AED.
+TOTAL = 11_100
 
 
 @pytest.mark.parametrize(
@@ -157,7 +158,7 @@ TOTAL = 11_600
         ({}, 6, TOTAL),
         ({"from": "2025-04-01"}, 2, 3_800),
         ({"to": "2025-03-31"}, 3, 7_300),
-        ({"submodule": "MD"}, 1, 500),
+        ({"submodule": "MD"}, 1, 0),
         ({"country": "IN"}, 5, 11_100),
         ({"country": "CN"}, 0, 0),
     ],
@@ -167,25 +168,33 @@ def test_kpis_follow_the_filters(api: Callable[..., Any], params: dict[str, Any]
     assert (kpis["permits"], kpis["amountUsd"]) == (permits, pytest.approx(usd, abs=0.01))
     # The view and the base table must agree whichever one answers.
     trend = api(f"{ANALYTICS}/trends", **params)
-    undated = 500 if "MD" in params.values() or not params else 0
-    assert sum(p["amountUsd"] for p in trend) == pytest.approx(usd - undated, abs=0.01)
+    assert sum(p["amountUsd"] for p in trend) == pytest.approx(usd, abs=0.01)
 
 
-def test_kpis_original_currency_totals(api: Callable[..., Any]) -> None:
-    totals = {t["currency"]: t["amount"] for t in api(f"{ANALYTICS}/kpis")["originalTotals"]}
-    assert totals == {"USD": 8600, "AED": 11017.5}
+def test_coverage_lists_every_permit_in_its_own_currency(api: Callable[..., Any]) -> None:
+    currencies = [
+        {"currency": "USD", "permits": 5, "amount": TOTAL},
+        {"currency": "AED", "permits": 1, "amount": 500},
+    ]
+    assert api(f"{ANALYTICS}/kpis")["originalTotals"] == currencies
+    assert api(f"{ANALYTICS}/coverage") == {"allPermits": 6, "currencies": currencies}
+    assert api(f"{ANALYTICS}/coverage", submodule="MD") == {"allPermits": 6, "currencies": currencies[1:]}
+
+
+def test_categories_are_labelled_from_the_data(db: psycopg.Connection) -> None:
+    assert one(db, "SELECT DISTINCT product_category FROM normalized_products") == ("Category 1 (e.g. AMOXICILLIN)",)
 
 
 def test_rankings(api: Callable[..., Any]) -> None:
     agents = api(f"{ANALYTICS}/rankings", entity="agents")
-    assert [(a["amountUsd"], a["permits"]) for a in agents] == [(pytest.approx(6500, abs=0.01), 5), (5100, 1)]
+    assert [(a["amountUsd"], a["permits"]) for a in agents] == [(6000, 5), (5100, 1)]
     makers = api(f"{ANALYTICS}/rankings", entity="manufacturers")
     assert makers[0]["name"] == "KRUX PHARMA PRIVATE LIMITED" and makers[0]["country"] == "India"
 
 
 def test_breakdowns_and_funnel(api: Callable[..., Any]) -> None:
     cells = api(f"{ANALYTICS}/port-breakdown", by="currency")
-    assert {(c["category"], c["series"]) for c in cells} == {("Bole", "USD"), ("Mojo", "AED")}
+    assert {(c["category"], c["series"]) for c in cells} == {("Bole", "USD"), ("Mojo", "USD"), ("Bole", "AED")}
     slices = {s["label"]: s["permits"] for s in api(f"{ANALYTICS}/composition", by="submodule")}
     assert slices == {"Medicines": 5, "Medical Devices": 1}
     assert api(f"{ANALYTICS}/funnel") == {"requested": 6, "assigned": 6, "approved": 6, "rejected": 0}
@@ -200,7 +209,7 @@ def test_geography(api: Callable[..., Any]) -> None:
     [india] = api(f"{ANALYTICS}/geo-flows")
     assert (india["countryCode"], india["brokerAmountUsd"]) == ("IN", pytest.approx(3000, abs=0.01))
     matrix = api(f"{ANALYTICS}/broker-matrix")
-    assert [round(matrix[k]) for k in ("directUsd", "brokerUsd", "unknownUsd")] == [8100, 3000, 500]
+    assert [round(matrix[k]) for k in ("directUsd", "brokerUsd", "unknownUsd")] == [8100, 3000, 0]
     sankey = api(f"{ANALYTICS}/sankey")
     ids = {n["id"] for n in sankey["nodes"]}
     assert "0:India" in ids and "1:India" in ids  # one country, two layers: the graph stays acyclic
@@ -240,7 +249,8 @@ def test_distributions(api: Callable[..., Any]) -> None:
     assert max(p["density"] for p in body["clearance"][0]["points"]) == 1
     assert body["freightPct"]["excluded"] == 5
     assert [b["low"] for b in body["freightPct"]["bins"] if b["permits"]] == [8]
-    assert sum(b["permits"] for b in body["orderSizeUsd"]["bins"]) == 6
+    assert sum(b["permits"] for b in body["orderSizeUsd"]["bins"]) == 5
+    assert body["orderSizeUsd"]["excluded"] == 1
 
 
 # --- Entity profiles -------------------------------------------------------------------------
@@ -250,7 +260,7 @@ def test_broker_profile_shows_outlier_and_markup(api: Callable[..., Any], db: ps
     [broker_id] = one(db, "SELECT id FROM canonical_entities WHERE canonical_name = 'GULF TRADERS'")
     profile = api(f"/api/v1/entities/suppliers/{broker_id}")
     [price] = profile["prices"]
-    assert price["medianPriceUsd"] == pytest.approx(30) and price["marketMedianUsd"] == 9
+    assert price["medianPriceUsd"] == pytest.approx(30) and price["marketMedianUsd"] == 10
     assert (price["isPriceOutlier"], price["outlierLines"], price["isBroker"]) == (True, 1, True)
     assert price["brokerMarkupPct"] == pytest.approx((30 / 9 - 1) * 100)  # direct lines: 10, 12, 8, 1
     assert len(profile["scorecard"]) == 5

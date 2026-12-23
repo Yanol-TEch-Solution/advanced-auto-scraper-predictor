@@ -1,9 +1,6 @@
 import { z } from "zod";
 import { isoDate, text } from "@/lib/validators/search-params";
 
-export const TABS = ["overview", "geography", "trends", "pricing"] as const;
-export type AnalyticsTab = (typeof TABS)[number];
-
 export const DEFAULT_FROM = "2021-01-01";
 
 export const analyticsFiltersSchema = z.object({
@@ -31,9 +28,6 @@ export const pricingQuerySchema = z.object({
 
 export type PricingQuery = z.output<typeof pricingQuerySchema>;
 
-export const analyticsPageSchema = analyticsFiltersSchema.extend({
-  ...pricingQuerySchema.shape,
-  tab: z.enum(TABS).default("overview").catch("overview"),
-});
+export const pricingPageSchema = analyticsFiltersSchema.extend(pricingQuerySchema.shape);
 
-export type AnalyticsPageQuery = z.output<typeof analyticsPageSchema>;
+export type PricingPageQuery = z.output<typeof pricingPageSchema>;

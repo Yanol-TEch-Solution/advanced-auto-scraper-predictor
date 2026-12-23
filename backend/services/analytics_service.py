@@ -16,6 +16,7 @@ from backend.schemas.analytics import (
     Candle,
     ClearanceDensity,
     CountryFlow,
+    Coverage,
     CurrencyTotal,
     DayHourCell,
     DensityPoint,
@@ -48,8 +49,15 @@ UNKNOWN = "Unknown"
 
 
 async def kpis(f: AnalyticsFilters) -> Kpis:
-    totals = [CurrencyTotal(**row) for row in await repo.original_totals(f)]
+    totals = [CurrencyTotal(**row) for row in await repo.currency_totals(f)]
     return Kpis(**await repo.kpis(f), original_totals=totals)
+
+
+async def coverage(f: AnalyticsFilters) -> Coverage:
+    return Coverage(
+        all_permits=await repo.count_permits(),
+        currencies=[CurrencyTotal(**row) for row in await repo.currency_totals(f)],
+    )
 
 
 async def ranking(entity: str, f: AnalyticsFilters) -> list[RankedEntity]:

@@ -11,6 +11,7 @@ from backend.schemas.analytics import (
     BulletMonth,
     CompositionQuery,
     CountryFlow,
+    Coverage,
     DayHourCell,
     Distributions,
     Funnel,
@@ -40,6 +41,11 @@ Filters = Annotated[AnalyticsFilters, Query()]
 @router.get("/kpis")
 async def analytics_kpis(f: Filters) -> Kpis:
     return await service.kpis(f)
+
+
+@router.get("/coverage")
+async def analytics_coverage(f: Filters) -> Coverage:
+    return await service.coverage(f)
 
 
 @router.get("/rankings")

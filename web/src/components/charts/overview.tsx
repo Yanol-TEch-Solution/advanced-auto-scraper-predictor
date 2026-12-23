@@ -55,7 +55,7 @@ export function KpiTiles({ kpis }: { kpis: Kpis }) {
             <>
               <div className="text-3xl font-bold tracking-tight">{fmtUsd(kpis.amountUsd)}</div>
               <p className="mt-1 text-xs text-muted-foreground">
-                All currencies at their monthly rate · {fmtCompactUsd(kpis.freightUsd)} freight
+                Only the permits priced in USD, nothing converted · {fmtCompactUsd(kpis.freightUsd)} freight
               </p>
             </>
           ) : (
@@ -179,10 +179,12 @@ export function PortBreakdownChart({ byCurrency, byPayment }: { byCurrency: Stac
     const fold = (name: string) => (known.includes(name) ? name : "Other");
     const present = new Set(cells.map((cell) => fold(cell.series)));
     const names = [...known, "Other"].filter((name) => present.has(name));
-    const totalOf = (port: string) => sum(cells.filter((c) => c.category === port).map((c) => c.amountUsd));
+    // Other currencies have no USD value, so the currency split counts permits.
+    const measure = (cell: StackCell) => (by === "currency" ? cell.permits : cell.amountUsd);
+    const totalOf = (port: string) => sum(cells.filter((c) => c.category === port).map(measure));
     const ports = [...new Set(cells.map((cell) => cell.category))].sort((a, b) => totalOf(b) - totalOf(a));
     const valueOf = (port: string, name: string) =>
-      sum(cells.filter((c) => c.category === port && fold(c.series) === name).map((c) => c.amountUsd));
+      sum(cells.filter((c) => c.category === port && fold(c.series) === name).map(measure));
     return {
       legend: LEGEND,
       grid: { left: 56, right: 8, top: 36, bottom: 24 },
@@ -196,12 +198,12 @@ export function PortBreakdownChart({ byCurrency, byPayment }: { byCurrency: Stac
             items[0].name,
             items
               .filter((item) => item.value > 0)
-              .map((item) => [item.seriesName, fmtUsd(item.value), item.color])
+              .map((item) => [item.seriesName, by === "currency" ? `${fmtCount(item.value)} permits` : fmtUsd(item.value), item.color])
           );
         },
       },
       xAxis: { ...CATEGORY_AXIS, data: ports },
-      yAxis: { type: "value", ...valueAxis(fmtCompactUsd) },
+      yAxis: { type: "value", ...valueAxis(by === "currency" ? fmtCount : fmtCompactUsd) },
       series: names.map((name) => ({
         name,
         type: "bar",
@@ -220,7 +222,7 @@ export function PortBreakdownChart({ byCurrency, byPayment }: { byCurrency: Stac
   return (
     <ChartCard
       title={`Ports by ${by === "currency" ? "Currency" : "Payment Mode"}`}
-      description="USD value of permits per port of entry."
+      description={by === "currency" ? "Number of permits per port of entry." : "USD value of permits per port of entry."}
       controls={
         <>
           <Segmented
@@ -242,7 +244,7 @@ export function PortBreakdownChart({ byCurrency, byPayment }: { byCurrency: Stac
         rows: cells.map((c) => [c.category, c.series, fmtUsd(c.amountUsd), fmtCount(c.permits)]),
       }}
     >
-      <EChart option={option} height={320} label="USD value per port of entry" />
+      <EChart option={option} height={320} label="Permits per port of entry" />
     </ChartCard>
   );
 }

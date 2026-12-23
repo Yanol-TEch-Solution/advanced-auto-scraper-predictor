@@ -13,7 +13,7 @@ import { Badge } from "@/components/ui/badge";
 import { buttonVariants } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Separator } from "@/components/ui/separator";
-import { fmtHours, fmtPercent, fmtUsd } from "@/lib/format";
+import { fmtHours, fmtPercent } from "@/lib/format";
 import { requireSession } from "@/lib/require-session";
 import { hasRole } from "@/lib/types";
 
@@ -115,9 +115,6 @@ export default async function PermitDetailPage({
                   })} ${currencyCode}`
                 : "—"}
             </div>
-            {row.originalCurrency !== "USD" && (
-              <div className="text-sm text-muted-foreground">≈ {fmtUsd(row.amountUsd, 2)}</div>
-            )}
             <div className="text-xs text-muted-foreground">
               Pro-forma Invoice: {d.performaInvoiceNumber ?? s.performaInvoiceNumber ?? "—"}
             </div>
