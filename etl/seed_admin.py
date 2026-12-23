@@ -18,6 +18,7 @@ import pyotp
 import segno
 
 from backend.core.security import MIN_PASSWORD_LENGTH, hash_password, totp_uri
+from backend.schemas.auth import Role
 from config.settings import settings
 
 
@@ -30,6 +31,31 @@ def read_password(generate: bool) -> str:
     if password != getpass.getpass("Repeat password: "):
         sys.exit("Passwords do not match.")
     return password
+
+
+def sign_out_everywhere(conn: psycopg.Connection, email: str) -> None:
+    conn.execute(
+        """
+        UPDATE refresh_sessions SET revoked_at = NOW()
+        WHERE revoked_at IS NULL AND user_id = (SELECT id FROM users WHERE email = %s)
+        """,
+        (email,),
+    )
+
+
+def save_user(conn: psycopg.Connection, email: str, name: str, password_hash: str, role: Role, secret: str) -> None:
+    """Create the user with TOTP on, or replace the login details of an existing one and end its sessions."""
+    conn.execute(
+        """
+        INSERT INTO users (email, full_name, password_hash, role, totp_secret, mfa_enabled)
+        VALUES (%s, %s, %s, %s, %s, TRUE)
+        ON CONFLICT (email) DO UPDATE SET
+            password_hash = EXCLUDED.password_hash, role = EXCLUDED.role, totp_secret = EXCLUDED.totp_secret,
+            mfa_enabled = TRUE, is_active = TRUE, failed_attempts = 0, locked_until = NULL, updated_at = NOW()
+        """,
+        (email, name, password_hash, role, secret),
+    )
+    sign_out_everywhere(conn, email)
 
 
 def main() -> None:
@@ -50,20 +76,7 @@ def main() -> None:
         existing = conn.execute("SELECT id FROM users WHERE email = %s", (email,)).fetchone()
         if existing and not args.reset:
             sys.exit(f"{email} already exists. Use --reset to replace the password and TOTP secret.")
-        conn.execute(
-            """
-            INSERT INTO users (email, full_name, password_hash, role, totp_secret, mfa_enabled)
-            VALUES (%s, %s, %s, 'ADMIN', %s, TRUE)
-            ON CONFLICT (email) DO UPDATE SET
-                password_hash = EXCLUDED.password_hash, role = 'ADMIN', totp_secret = EXCLUDED.totp_secret,
-                mfa_enabled = TRUE, is_active = TRUE, failed_attempts = 0, locked_until = NULL, updated_at = NOW()
-            """,
-            (email, args.name, hash_password(password), secret),
-        )
-        if existing:
-            conn.execute(
-                "UPDATE refresh_sessions SET revoked_at = NOW() WHERE user_id = %s AND revoked_at IS NULL", existing
-            )
+        save_user(conn, email, args.name, hash_password(password), "ADMIN", secret)
 
     uri = totp_uri(secret, email)
     if hasattr(sys.stdout, "reconfigure"):
