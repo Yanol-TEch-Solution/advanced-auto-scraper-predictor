@@ -4,7 +4,8 @@ import Link from "next/link";
 import { usePathname, useSearchParams } from "next/navigation";
 import { buttonVariants } from "@/components/ui/button";
 
-const ANALYTICS = "/analytics/";
+/** The pages that share the same filters. */
+const isAnalytics = (path: string) => /^\/(analytics|globe|tradeflow)(\/|$)/.test(path);
 const SHARED_FILTERS = ["from", "to", "submodule", "country"];
 
 export function NavLinks({ links }: { links: { href: string; label: string }[] }) {
@@ -12,7 +13,7 @@ export function NavLinks({ links }: { links: { href: string; label: string }[] }
   const searchParams = useSearchParams();
   // Going from one analytics page to another keeps the filters.
   const filters = new URLSearchParams([...searchParams].filter(([key]) => SHARED_FILTERS.includes(key)));
-  const suffix = pathname.startsWith(ANALYTICS) && filters.size > 0 ? `?${filters}` : "";
+  const suffix = isAnalytics(pathname) && filters.size > 0 ? `?${filters}` : "";
   return (
     <nav aria-label="Main" className="flex flex-wrap items-center gap-1">
       {links.map(({ href, label }) => {
@@ -20,9 +21,9 @@ export function NavLinks({ links }: { links: { href: string; label: string }[] }
         return (
           <Link
             key={href}
-            href={href.startsWith(ANALYTICS) ? href + suffix : href}
+            href={isAnalytics(href) ? href + suffix : href}
             aria-current={isActive ? "page" : undefined}
-            className={buttonVariants({ variant: isActive ? "secondary" : "ghost", size: "sm" })}
+            className={buttonVariants({ variant: isActive ? "default" : "ghost" })}
           >
             {label}
           </Link>

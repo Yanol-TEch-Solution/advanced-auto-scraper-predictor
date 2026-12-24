@@ -2,12 +2,12 @@
 
 import type { EChartsOption } from "echarts";
 import { registerMap } from "echarts/core";
-import dynamic from "next/dynamic";
 import { usePathname, useRouter, useSearchParams } from "next/navigation";
 import { useCallback, useEffect, useMemo, useState } from "react";
 import { ChartCard } from "@/components/charts/ChartCard";
 import { EChart, type ChartClick } from "@/components/charts/EChart";
 import {
+  CHART_TEXT,
   CATEGORY_AXIS,
   INK,
   logUsdScale,
@@ -20,32 +20,15 @@ import {
 } from "@/components/charts/style";
 import { COUNTRIES } from "@/lib/countries";
 import { fmtCompactUsd, fmtCount, fmtPercent, fmtUsd } from "@/lib/format";
-import type { BrokerMatrix, CountryFlow, Sankey } from "@/lib/types";
+import type { BrokerMatrix, CountryFlow } from "@/lib/types";
 
-const CHART_HEIGHT = 440;
+const CHART_HEIGHT = 640;
 const WORLD_MAP = "world";
 
-const Globe = dynamic(() => import("@/components/charts/Globe"), {
-  ssr: false,
-  loading: () => <div style={{ height: CHART_HEIGHT }} className="animate-pulse rounded-lg bg-muted" />,
-});
-
-const flowTable = (flows: CountryFlow[]) => ({
+export const flowTable = (flows: CountryFlow[]) => ({
   columns: ["Country", "Value", "Through brokers", "Line items"],
   rows: flows.map((f) => [f.countryName, fmtUsd(f.amountUsd), fmtUsd(f.brokerAmountUsd), fmtCount(f.lineItems)]),
 });
-
-export function SupplyGlobe({ flows }: { flows: CountryFlow[] }) {
-  return (
-    <ChartCard
-      title="Supply Routes to Ethiopia"
-      description="Arcs start in the manufacturer's country; a thicker arc is more USD value. Drag to turn the globe."
-      table={flowTable(flows)}
-    >
-      <Globe flows={flows} height={CHART_HEIGHT} />
-    </ChartCard>
-  );
-}
 
 /** Russia and Fiji cross the 180° line. Without this their outlines are drawn back across the whole map. */
 function unwrapRing(ring: number[][]): number[][] {
@@ -170,68 +153,6 @@ export function WorldMap({ flows, selected }: { flows: CountryFlow[]; selected: 
   );
 }
 
-const LAYERS = ["Manufacturer country", "Supplier country", "Port", "Submodule"];
-
-export function SankeyChart({ sankey }: { sankey: Sankey }) {
-  const option = useMemo<EChartsOption>(() => {
-    const labels = new Map(sankey.nodes.map((node) => [node.id, node.label]));
-    return {
-      tooltip: {
-        ...TOOLTIP,
-        trigger: "item",
-        formatter: (item) => {
-          const { dataType, data, value } = item as unknown as {
-            dataType: string;
-            data: { source: string; target: string; id: string };
-            value: number;
-          };
-          const title =
-            dataType === "edge"
-              ? `${labels.get(data.source)} → ${labels.get(data.target)}`
-              : (labels.get(data.id) ?? "");
-          return tip(title, [["Value", fmtUsd(value)]]);
-        },
-      },
-      series: [
-        {
-          type: "sankey",
-          left: 4,
-          right: 130,
-          top: 8,
-          bottom: 8,
-          nodeWidth: 12,
-          nodeGap: 9,
-          nodeAlign: "left",
-          layoutIterations: 64,
-          emphasis: { focus: "adjacency" },
-          lineStyle: { color: "source", opacity: 0.28, curveness: 0.5 },
-          label: { color: INK, formatter: ({ name }) => labels.get(name) ?? name, width: 120, overflow: "truncate" },
-          data: sankey.nodes.map((node) => ({
-            id: node.id,
-            name: node.id,
-            depth: node.layer,
-            itemStyle: { color: SERIES[node.layer], borderWidth: 0 },
-          })),
-          links: sankey.links.map((link) => ({ source: link.source, target: link.target, value: link.amountUsd })),
-        },
-      ],
-    };
-  }, [sankey]);
-  const labels = new Map(sankey.nodes.map((node) => [node.id, node.label]));
-  return (
-    <ChartCard
-      title="Trade Flow"
-      description={`From left to right: ${LAYERS.join(" → ")}.`}
-      table={{
-        columns: ["From", "To", "Value"],
-        rows: sankey.links.map((l) => [labels.get(l.source) ?? "", labels.get(l.target) ?? "", fmtUsd(l.amountUsd)]),
-      }}
-    >
-      <EChart option={option} height={520} label="Trade flow between countries, ports and submodules" />
-    </ChartCard>
-  );
-}
-
 export function BrokerChart({ brokers }: { brokers: BrokerMatrix }) {
   const total = brokers.directUsd + brokers.brokerUsd + brokers.unknownUsd;
   const option = useMemo<EChartsOption>(() => {
@@ -244,7 +165,7 @@ export function BrokerChart({ brokers }: { brokers: BrokerMatrix }) {
     const suppliers = byValue((cell) => cell.supplierCountry);
     const cells = brokers.cells.filter((cell) => cell.amountUsd > 0);
     return {
-      grid: { left: 120, right: 8, top: 8, bottom: 130 },
+      grid: { left: 170, right: 8, top: 8, bottom: 170 },
       tooltip: {
         ...TOOLTIP,
         trigger: "item",
@@ -264,11 +185,11 @@ export function BrokerChart({ brokers }: { brokers: BrokerMatrix }) {
         data: suppliers,
         name: "Supplier country",
         nameLocation: "middle",
-        nameGap: 76,
-        nameTextStyle: { color: MUTED },
-        axisLabel: { color: MUTED, rotate: 40, interval: 0 },
+        nameGap: 110,
+        nameTextStyle: { color: MUTED, ...CHART_TEXT },
+        axisLabel: { color: MUTED, ...CHART_TEXT, rotate: 40, interval: 0 },
       },
-      yAxis: { ...CATEGORY_AXIS, inverse: true, data: makers, axisLabel: { color: MUTED, interval: 0 } },
+      yAxis: { ...CATEGORY_AXIS, inverse: true, data: makers, axisLabel: { color: MUTED, ...CHART_TEXT, interval: 0 } },
       series: [
         {
           type: "heatmap",
@@ -300,7 +221,7 @@ export function BrokerChart({ brokers }: { brokers: BrokerMatrix }) {
         ]),
       }}
     >
-      <dl className="mb-4 grid grid-cols-3 gap-3 text-xs">
+      <dl className="mb-4 grid grid-cols-3 gap-3 text-sm">
         {(
           [
             ["Direct from the maker's country", brokers.directUsd],
@@ -310,13 +231,13 @@ export function BrokerChart({ brokers }: { brokers: BrokerMatrix }) {
         ).map(([label, value]) => (
           <div key={label}>
             <dt className="text-muted-foreground">{label}</dt>
-            <dd className="text-base font-semibold">
-              {fmtCompactUsd(value)} <span className="text-xs font-normal text-muted-foreground">{share(value)}</span>
+            <dd className="text-xl font-bold">
+              {fmtCompactUsd(value)} <span className="text-sm text-muted-foreground">{share(value)}</span>
             </dd>
           </div>
         ))}
       </dl>
-      <EChart option={option} height={452} label="USD value by manufacturer and supplier country" />
+      <EChart option={option} height={640} label="USD value by manufacturer and supplier country" />
     </ChartCard>
   );
 }

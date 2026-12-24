@@ -24,26 +24,48 @@ async function CoverageNote({ filters }: { filters: AnalyticsFilters }) {
   );
 }
 
-/** Title, filters and data note shared by the four analytics pages. */
+/**
+ * Title, filters and data note shared by the analytics pages. A page with one large chart is wide:
+ * it uses the whole window, and the note moves below the chart to leave it more room.
+ */
 export function AnalyticsPage({
   title,
   filters,
+  isWide = false,
   children,
 }: {
   title: string;
   filters: AnalyticsFilters;
+  isWide?: boolean;
   children: ReactNode;
 }) {
+  const note = (
+    <Suspense fallback={<p className="text-xs text-muted-foreground">Counting permits…</p>}>
+      <CoverageNote filters={filters} />
+    </Suspense>
+  );
+  const heading = <h1 className="text-2xl font-bold tracking-tight">{title}</h1>;
+  const chart = <Suspense fallback={<div className="h-96 animate-pulse rounded-xl bg-muted" />}>{children}</Suspense>;
+  if (isWide) {
+    return (
+      <div data-wide className="space-y-4">
+        <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
+          {heading}
+          <FilterBar filters={filters} />
+        </div>
+        {chart}
+        {note}
+      </div>
+    );
+  }
   return (
     <div className="space-y-6">
-      <h1 className="text-xl font-bold">{title}</h1>
+      {heading}
       <div className="space-y-3">
         <FilterBar filters={filters} />
-        <Suspense fallback={<p className="text-xs text-muted-foreground">Counting permits…</p>}>
-          <CoverageNote filters={filters} />
-        </Suspense>
+        {note}
       </div>
-      <Suspense fallback={<div className="h-96 animate-pulse rounded-xl bg-muted" />}>{children}</Suspense>
+      {chart}
     </div>
   );
 }

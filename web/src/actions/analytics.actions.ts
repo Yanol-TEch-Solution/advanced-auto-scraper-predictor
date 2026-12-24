@@ -72,7 +72,6 @@ export async function getOverviewAction(filters: AnalyticsFilters): Promise<Acti
 
 export interface GeographyData {
   flows: CountryFlow[];
-  sankey: Sankey;
   brokers: BrokerMatrix;
 }
 
@@ -80,8 +79,28 @@ export async function getGeographyAction(filters: AnalyticsFilters): Promise<Act
   return validated(analyticsFiltersSchema, filters, (query) =>
     loadAll({
       flows: backendJson<CountryFlow[]>("/analytics/geo-flows", { query }),
-      sankey: backendJson<Sankey>("/analytics/sankey", { query }),
       brokers: backendJson<BrokerMatrix>("/analytics/broker-matrix", { query }),
+    })
+  );
+}
+
+export async function getCountryFlowsAction(filters: AnalyticsFilters): Promise<ActionResult<CountryFlow[]>> {
+  return validated(analyticsFiltersSchema, filters, (query) =>
+    backendJson<CountryFlow[]>("/analytics/geo-flows", { query })
+  );
+}
+
+export interface TradeFlowData {
+  sankey: Sankey;
+  /** Gives the country codes that the flow chart itself does not carry. */
+  flows: CountryFlow[];
+}
+
+export async function getTradeFlowAction(filters: AnalyticsFilters): Promise<ActionResult<TradeFlowData>> {
+  return validated(analyticsFiltersSchema, filters, (query) =>
+    loadAll({
+      sankey: backendJson<Sankey>("/analytics/sankey", { query }),
+      flows: backendJson<CountryFlow[]>("/analytics/geo-flows", { query }),
     })
   );
 }
