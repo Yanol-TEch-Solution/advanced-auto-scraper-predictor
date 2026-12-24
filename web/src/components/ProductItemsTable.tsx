@@ -52,7 +52,7 @@ export function ProductItemsTable({
             value={search}
             onChange={(e) => setSearch(e.target.value)}
             placeholder="Filter products, manufacturer, HS code..."
-            className="h-8 pl-8 text-xs"
+            className="pl-8 text-xs"
           />
         </div>
       </CardHeader>
@@ -90,7 +90,7 @@ export function ProductItemsTable({
                       <div className="text-xs text-muted-foreground">{p.genericName ?? ""}</div>
                       {p.intendedUse && (
                         <div
-                          className="mt-0.5 line-clamp-2 text-[11px] text-muted-foreground/80"
+                          className="mt-0.5 line-clamp-2 text-xs text-muted-foreground/80"
                           title={p.intendedUse}
                         >
                           {p.intendedUse}

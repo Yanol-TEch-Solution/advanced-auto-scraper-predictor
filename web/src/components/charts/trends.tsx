@@ -5,6 +5,7 @@ import { useMemo, useState } from "react";
 import { ChartCard, type ChartTable } from "@/components/charts/ChartCard";
 import { EChart } from "@/components/charts/EChart";
 import {
+  CHART_TEXT,
   CATEGORY_AXIS,
   colorScale,
   GRID,
@@ -102,7 +103,7 @@ export function HierarchyChart({ tree }: { tree: TreeNode[] }) {
           radius: ["14%", "96%"],
           nodeClick: "rootToNode",
           itemStyle: { borderColor: SURFACE, borderWidth: 1.5 },
-          label: { minAngle: 9, overflow: "truncate", width: 90, fontSize: 11 },
+          label: { minAngle: 9, overflow: "truncate", width: 90, fontSize: 13 },
         },
       ],
     };
@@ -136,7 +137,7 @@ export function TrendChart({ points }: { points: TrendPoint[] }) {
     const values = new Map(points.map((p) => [`${p.series}|${p.month}`, p[measure]]));
     return {
       legend: LEGEND,
-      grid: { left: 56, right: 16, top: 36, bottom: 64 },
+      grid: { left: 72, right: 16, top: 36, bottom: 64 },
       dataZoom: [{ type: "slider", height: 20, bottom: 4, borderColor: GRID, fillerColor: "rgba(37,125,224,0.12)" }],
       tooltip: {
         ...TOOLTIP,
@@ -195,7 +196,7 @@ export function MonthCategoryHeatmap({ cells }: { cells: MonthCategoryCell[] }) 
     const categoryIndex = new Map(categories.map((category, index) => [category, index]));
     const logs = shown.map((cell) => Math.log10(cell.amountUsd));
     return {
-      grid: { left: 210, right: 8, top: 4, bottom: 76 },
+      grid: { left: 300, right: 8, top: 4, bottom: 76 },
       tooltip: {
         ...TOOLTIP,
         trigger: "item",
@@ -210,7 +211,7 @@ export function MonthCategoryHeatmap({ cells }: { cells: MonthCategoryCell[] }) 
         ...CATEGORY_AXIS,
         inverse: true,
         data: categories,
-        axisLabel: { color: MUTED, width: 195, overflow: "truncate", interval: 0 },
+        axisLabel: { color: MUTED, ...CHART_TEXT, width: 286, overflow: "truncate", interval: 0 },
       },
       series: [
         {
@@ -337,12 +338,12 @@ export function GanttChart({ timeline }: { timeline: Timeline }) {
           return row ? tip(row.label, row.details) : "";
         },
       },
-      xAxis: { type: "time", ...valueAxis(() => ""), axisLabel: { color: MUTED, hideOverlap: true } },
+      xAxis: { type: "time", ...valueAxis(() => ""), axisLabel: { color: MUTED, ...CHART_TEXT, hideOverlap: true } },
       yAxis: {
         ...CATEGORY_AXIS,
         inverse: true,
         data: rows.map((row) => row.label),
-        axisLabel: { color: INK, width: 175, overflow: "truncate", interval: 0 },
+        axisLabel: { color: INK, ...CHART_TEXT, width: 175, overflow: "truncate", interval: 0 },
       },
       series: [
         {

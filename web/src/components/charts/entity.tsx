@@ -66,7 +66,7 @@ export function EntityTrend({ trend }: { trend: MonthValue[] }) {
     const months = monthRange(trend.map((point) => point.month));
     const byMonth = new Map(trend.map((point) => [point.month, point]));
     return {
-      grid: { left: 56, right: 16, top: 12, bottom: 28 },
+      grid: { left: 72, right: 16, top: 12, bottom: 28 },
       tooltip: {
         ...TOOLTIP,
         trigger: "axis",

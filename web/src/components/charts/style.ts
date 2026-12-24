@@ -1,5 +1,8 @@
 import { format } from "echarts/core";
 
+/** Chart text is drawn on a canvas, so it does not follow the CSS. */
+export const CHART_TEXT = { fontSize: 14, fontWeight: 700 as const };
+
 /** Colour-blind-safe categorical order. Assign from the start and never cycle past the eighth. */
 export const SERIES = ["#257de0", "#f47230", "#00b894", "#f2a600", "#ee7fac", "#008a17", "#6a4ce2", "#ec4647"];
 export const OTHER_COLOR = "#9c9c9c";
@@ -8,7 +11,7 @@ export const SEQUENTIAL = ["#cce3fd", "#9dc8f7", "#6aabf1", "#338ced", "#2370cd"
 export const NO_DATA = "#efefef";
 
 export const INK = "#191919";
-export const MUTED = "#666666";
+export const MUTED = "#404040";
 export const GRID = "#e7e7e7";
 export const AXIS = "#c2c2c2";
 export const SURFACE = "#ffffff";
@@ -23,7 +26,7 @@ export const TOOLTIP = {
   confine: true,
   borderColor: GRID,
   backgroundColor: SURFACE,
-  textStyle: { color: INK, fontSize: 12 },
+  textStyle: { color: INK, ...CHART_TEXT },
 };
 
 export const LEGEND = {
@@ -33,23 +36,23 @@ export const LEGEND = {
   icon: "roundRect",
   itemWidth: 10,
   itemHeight: 10,
-  textStyle: { color: MUTED },
+  textStyle: { color: MUTED, ...CHART_TEXT },
 };
 
 export const CATEGORY_AXIS = {
   type: "category" as const,
   axisLine: { lineStyle: { color: AXIS } },
   axisTick: { show: false },
-  axisLabel: { color: MUTED },
+  axisLabel: { color: MUTED, ...CHART_TEXT },
 };
 
 export function valueAxis(format: (value: number) => string, name?: string) {
   return {
-    axisLabel: { color: MUTED, formatter: format, hideOverlap: true },
+    axisLabel: { color: MUTED, ...CHART_TEXT, formatter: format, hideOverlap: true },
     splitLine: { lineStyle: { color: GRID } },
     axisLine: { show: false },
     axisTick: { show: false },
-    ...(name && { name, nameTextStyle: { color: MUTED }, nameGap: 28, nameLocation: "middle" as const }),
+    ...(name && { name, nameTextStyle: { color: MUTED, ...CHART_TEXT }, nameGap: 32, nameLocation: "middle" as const }),
   };
 }
 
@@ -61,7 +64,7 @@ export function tip(title: string, rows: [label: string, value: string, color?: 
       : "";
     return `<div style="display:flex;justify-content:space-between;gap:16px"><span style="color:${MUTED}">${dot}${format.encodeHTML(label)}</span><b>${format.encodeHTML(value)}</b></div>`;
   });
-  return `<div style="font-weight:600;margin-bottom:4px;max-width:320px;white-space:normal">${format.encodeHTML(title)}</div>${lines.join("")}`;
+  return `<div style="font-weight:900;font-size:15px;margin-bottom:4px;max-width:320px;white-space:normal">${format.encodeHTML(title)}</div>${lines.join("")}`;
 }
 
 export function sum(values: number[]): number {
@@ -80,7 +83,7 @@ export function colorScale(min: number, max: number, format: (value: number) => 
     itemHeight: 160,
     inRange: { color: SEQUENTIAL },
     text: [format(max), format(min)],
-    textStyle: { color: MUTED },
+    textStyle: { color: MUTED, ...CHART_TEXT },
   };
 }
 

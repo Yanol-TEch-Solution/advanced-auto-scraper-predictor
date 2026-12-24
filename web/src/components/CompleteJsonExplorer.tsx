@@ -104,7 +104,7 @@ export function CompleteJsonExplorer({
                 value={filter}
                 onChange={(e) => setFilter(e.target.value)}
                 placeholder="Filter any field key or nested value..."
-                className="h-8 pl-8 text-xs"
+                className="pl-8 text-xs"
               />
             </div>
             <div className="flex items-center gap-2">
@@ -135,7 +135,7 @@ export function CompleteJsonExplorer({
               <TableBody>
                 {entries.map((e) => (
                   <TableRow key={e.path}>
-                    <TableCell className="break-all px-3 py-1.5 font-mono text-[11px] text-muted-foreground">
+                    <TableCell className="break-all px-3 py-1.5 font-mono text-xs text-muted-foreground">
                       {e.path}
                     </TableCell>
                     <TableCell

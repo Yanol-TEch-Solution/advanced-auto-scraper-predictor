@@ -31,6 +31,7 @@ import * as echarts from "echarts/core";
 import { CanvasRenderer } from "echarts/renderers";
 import type { EChartsOption } from "echarts";
 import { useEffect, useRef } from "react";
+import { CHART_TEXT } from "@/components/charts/style";
 
 echarts.use([
   BarChart,
@@ -62,6 +63,10 @@ echarts.use([
 export interface ChartClick {
   name: string;
   dataIndex: number;
+  /** "node" or "edge" in a flow chart. */
+  dataType?: string;
+  /** The item as it was given to the series. */
+  data?: unknown;
 }
 
 /** False while the page hides the chart, for example when new filters are loading. */
@@ -113,7 +118,7 @@ export function EChart({
     const container = containerRef.current;
     if (!container) return;
     const { fontFamily } = getComputedStyle(container);
-    const full = { animation, textStyle: { fontFamily }, ...option };
+    const full = { animation, textStyle: { fontFamily, ...CHART_TEXT }, ...option };
     if (hasSize(container)) chartRef.current?.setOption(full, { notMerge: true });
     pendingOptionRef.current = hasSize(container) ? null : full;
   }, [option]);
@@ -121,8 +126,8 @@ export function EChart({
   useEffect(() => {
     const chart = chartRef.current;
     if (!chart || !onSelect) return;
-    const handler = (event: { name: string; dataIndex: number }) =>
-      onSelect({ name: event.name, dataIndex: event.dataIndex });
+    const handler = ({ name, dataIndex, dataType, data }: ChartClick) =>
+      onSelect({ name, dataIndex, dataType, data });
     chart.on("click", handler);
     return () => {
       if (!chart.isDisposed()) chart.off("click", handler);

@@ -69,7 +69,7 @@ export function PackPicker({ data, search }: { data: PricesData; search: string 
         {groups.length === 0 ? (
           <p className="text-muted-foreground">No priced product matches “{search}”.</p>
         ) : (
-          <ul className={`flex max-h-44 flex-wrap gap-2 overflow-auto ${isPending ? "opacity-60" : ""}`}>
+          <ul className={`flex max-h-96 flex-wrap gap-2 overflow-auto ${isPending ? "opacity-60" : ""}`}>
             {groups.map((group) => (
               <li key={`${group.productId}-${group.presentationId}-${group.packSize}-${group.packUnit}`}>
                 <Button

@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { useCallback, useMemo, useState } from "react";
 import { ChartCard } from "@/components/charts/ChartCard";
 import { EChart, type ChartClick } from "@/components/charts/EChart";
-import { CATEGORY_AXIS, INK, MUTED, SERIES, SURFACE, tip, TOOLTIP, valueAxis } from "@/components/charts/style";
+import { CHART_TEXT, CATEGORY_AXIS, INK, MUTED, SERIES, SURFACE, tip, TOOLTIP, valueAxis } from "@/components/charts/style";
 import { Segmented } from "@/components/Segmented";
 import { fmtCompactUsd, fmtCount, fmtHours, fmtMonth, fmtPercent, fmtPrice, fmtUsd } from "@/lib/format";
 import type { Candle, ClearanceDensity, Distributions, Histogram, ScatterPoint, SupplierBox } from "@/lib/types";
@@ -22,7 +22,7 @@ function priceAxisType(values: number[]): "log" | "value" {
 export function CandlestickPrices({ candles }: { candles: Candle[] }) {
   const option = useMemo<EChartsOption>(
     () => ({
-      grid: { left: 64, right: 16, top: 12, bottom: 64 },
+      grid: { left: 76, right: 16, top: 12, bottom: 64 },
       dataZoom: [{ type: "slider", height: 20, bottom: 4 }],
       tooltip: {
         ...TOOLTIP,
@@ -104,7 +104,7 @@ export function SupplierBoxPlot({ boxes }: { boxes: SupplierBox[] }) {
         ...CATEGORY_AXIS,
         inverse: true,
         data: boxes.map((box) => box.supplier),
-        axisLabel: { color: INK, width: 175, overflow: "truncate", interval: 0 },
+        axisLabel: { color: INK, ...CHART_TEXT, width: 175, overflow: "truncate", interval: 0 },
       },
       series: [
         {
@@ -239,7 +239,7 @@ export function ClearanceViolin({ ports }: { ports: ClearanceDensity[] }) {
     };
     const hours = ports.flatMap((port) => port.points.filter((p) => p.density > 0.002).map((p) => p.hours));
     return {
-      grid: { left: 64, right: 16, top: 12, bottom: 28 },
+      grid: { left: 76, right: 16, top: 12, bottom: 28 },
       tooltip: {
         ...TOOLTIP,
         trigger: "item",
@@ -298,7 +298,7 @@ export function HistogramChart({ distributions }: { distributions: Distributions
   );
   const option = useMemo<EChartsOption>(
     () => ({
-      grid: { left: 56, right: 16, top: 12, bottom: 28 },
+      grid: { left: 72, right: 16, top: 12, bottom: 28 },
       tooltip: {
         ...TOOLTIP,
         trigger: "axis",

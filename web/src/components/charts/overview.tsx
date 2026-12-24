@@ -6,6 +6,7 @@ import { useCallback, useMemo, useState } from "react";
 import { ChartCard } from "@/components/charts/ChartCard";
 import { EChart, type ChartClick } from "@/components/charts/EChart";
 import {
+  CHART_TEXT,
   CATEGORY_AXIS,
   INK,
   LEGEND,
@@ -99,7 +100,7 @@ export function RankingChart({
   const rows = kind === "agents" ? agents : manufacturers;
   const option = useMemo<EChartsOption>(
     () => ({
-      grid: { left: 200, right: 70, top: 4, bottom: 24 },
+      grid: { left: 262, right: 84, top: 4, bottom: 24 },
       tooltip: {
         ...TOOLTIP,
         trigger: "item",
@@ -117,7 +118,7 @@ export function RankingChart({
         ...CATEGORY_AXIS,
         inverse: true,
         data: rows.map((row) => row.name),
-        axisLabel: { color: INK, width: 185, overflow: "truncate" },
+        axisLabel: { color: INK, ...CHART_TEXT, width: 248, overflow: "truncate" },
       },
       series: [
         {
@@ -187,7 +188,7 @@ export function PortBreakdownChart({ byCurrency, byPayment }: { byCurrency: Stac
       sum(cells.filter((c) => c.category === port && fold(c.series) === name).map(measure));
     return {
       legend: LEGEND,
-      grid: { left: 56, right: 8, top: 36, bottom: 24 },
+      grid: { left: 72, right: 8, top: 36, bottom: 24 },
       tooltip: {
         ...TOOLTIP,
         trigger: "axis",
@@ -261,7 +262,7 @@ export function CompositionChart({ bySubmodule, byPort }: { bySubmodule: Slice[]
         subtext: "total value",
         left: "center",
         top: "47%",
-        textStyle: { color: INK, fontSize: 22 },
+        textStyle: { color: INK, fontSize: 28, fontWeight: 900 },
         subtextStyle: { color: MUTED },
         itemGap: 2,
       },
@@ -323,7 +324,7 @@ export function BulletChart({ months }: { months: BulletMonth[] }) {
   const option = useMemo<EChartsOption>(
     () => ({
       legend: LEGEND,
-      grid: { left: 56, right: 8, top: 36, bottom: 24 },
+      grid: { left: 72, right: 8, top: 36, bottom: 24 },
       tooltip: {
         ...TOOLTIP,
         trigger: "axis",
@@ -407,7 +408,7 @@ export function PipelineFunnel({ funnel }: { funnel: Funnel }) {
           // Kept in process order: "Assigned" is smaller than "Approved" in this data.
           sort: "none",
           left: 0,
-          right: 150,
+          right: 190,
           top: 8,
           bottom: 8,
           gap: 2,
