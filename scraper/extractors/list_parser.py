@@ -1,6 +1,6 @@
 from typing import Any
 
-from src.domain.schemas import PermitListResponse, PermitSummaryItem
+from scraper.domain.schemas import PermitListResponse, PermitSummaryItem
 
 
 def parse_list_response(raw: dict[str, Any]) -> PermitListResponse:

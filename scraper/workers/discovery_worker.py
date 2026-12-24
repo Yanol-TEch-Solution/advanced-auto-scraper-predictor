@@ -1,12 +1,12 @@
 import asyncio
 
 from config.settings import settings
-from src.extractors.list_parser import parse_list_response
-from src.storage.checkpoints_repo import get_checkpoint, upsert_checkpoint
-from src.storage.permits_repo import upsert_permit_summaries
-from src.transport.api_client import EfdaApiClient
-from src.utils.logging import logger
-from src.utils.signals import attach_shutdown_handlers
+from scraper.extractors.list_parser import parse_list_response
+from scraper.storage.checkpoints_repo import get_checkpoint, upsert_checkpoint
+from scraper.storage.permits_repo import upsert_permit_summaries
+from scraper.transport.api_client import EfdaApiClient
+from scraper.utils.logging import logger
+from scraper.utils.signals import attach_shutdown_handlers
 
 JOB_NAME = "discovery_permits"
 

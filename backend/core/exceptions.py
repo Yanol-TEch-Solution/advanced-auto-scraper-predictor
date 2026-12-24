@@ -8,7 +8,7 @@ from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
-from src.utils.logging import logger
+from scraper.utils.logging import logger
 
 
 class ApiError(Exception):

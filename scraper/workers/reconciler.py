@@ -3,8 +3,8 @@ import os
 import orjson
 
 from config.settings import settings
-from src.storage import documents_repo, permits_repo
-from src.utils.logging import logger
+from scraper.storage import documents_repo, permits_repo
+from scraper.utils.logging import logger
 
 
 async def run_audit_and_export() -> None:

@@ -2,12 +2,12 @@ import asyncio
 import random
 
 from config.settings import settings
-from src.extractors.detail_parser import validate_detail_payload
-from src.extractors.esw_url_builder import build_esw_proforma_url
-from src.storage import documents_repo, permits_repo
-from src.transport.api_client import EfdaApiClient
-from src.utils.logging import logger
-from src.utils.signals import attach_shutdown_handlers
+from scraper.extractors.detail_parser import validate_detail_payload
+from scraper.extractors.esw_url_builder import build_esw_proforma_url
+from scraper.storage import documents_repo, permits_repo
+from scraper.transport.api_client import EfdaApiClient
+from scraper.utils.logging import logger
+from scraper.utils.signals import attach_shutdown_handlers
 
 
 async def run_details(limit: int | None = None) -> None:

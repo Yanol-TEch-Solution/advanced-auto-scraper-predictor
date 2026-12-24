@@ -8,7 +8,7 @@ import orjson
 from pydantic import BaseModel
 
 from config.settings import settings
-from src.utils.logging import logger
+from scraper.utils.logging import logger
 
 
 class AuthenticationError(RuntimeError):

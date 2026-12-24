@@ -4,7 +4,7 @@ import httpx
 import pytest
 import respx
 
-from src.transport.pdf_client import InvalidPdfError, PdfDownloadClient
+from scraper.transport.pdf_client import InvalidPdfError, PdfDownloadClient
 
 
 @respx.mock

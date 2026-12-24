@@ -1,6 +1,6 @@
 from typing import Any
 
-from src.storage.connection import pool, to_jsonb
+from scraper.storage.connection import pool, to_jsonb
 
 
 async def get_checkpoint(job_name: str) -> tuple[int, int | None] | None:

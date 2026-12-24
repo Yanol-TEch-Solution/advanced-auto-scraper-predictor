@@ -1,6 +1,6 @@
 from typing import Any
 
-from src.domain.schemas import PermitDetailEnvelope
+from scraper.domain.schemas import PermitDetailEnvelope
 
 
 def validate_detail_payload(expected_id: int, raw: dict[str, Any]) -> PermitDetailEnvelope:

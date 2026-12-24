@@ -25,7 +25,7 @@ from backend.schemas.catalog import (
     ReportQuery,
     SelectedName,
 )
-from src.utils.logging import logger
+from scraper.utils.logging import logger
 
 # The same as DEFAULT_FROM in web/src/lib/validators/analytics.ts
 DEFAULT_FROM = date(2021, 1, 1)

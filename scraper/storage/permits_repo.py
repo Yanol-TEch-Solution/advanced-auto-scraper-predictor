@@ -1,8 +1,8 @@
 from collections.abc import AsyncIterator
 from typing import Any
 
-from src.domain.enums import ScrapeStatus
-from src.storage.connection import pool, to_jsonb
+from scraper.domain.enums import ScrapeStatus
+from scraper.storage.connection import pool, to_jsonb
 
 
 async def upsert_permit_summaries(items: list[dict[str, Any]]) -> int:

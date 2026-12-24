@@ -4,8 +4,8 @@ from typing import Any
 import httpx
 
 from config.settings import settings
-from src.auth.session_manager import SessionManager
-from src.utils.logging import logger
+from scraper.auth.session_manager import SessionManager
+from scraper.utils.logging import logger
 
 RETRYABLE_STATUS_CODES = {429, 500, 502, 503, 504}
 

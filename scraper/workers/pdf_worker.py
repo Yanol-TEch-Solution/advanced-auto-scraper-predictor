@@ -2,10 +2,10 @@ import asyncio
 import random
 
 from config.settings import settings
-from src.storage import documents_repo
-from src.transport.pdf_client import PdfDownloadClient
-from src.utils.logging import logger
-from src.utils.signals import attach_shutdown_handlers
+from scraper.storage import documents_repo
+from scraper.transport.pdf_client import PdfDownloadClient
+from scraper.utils.logging import logger
+from scraper.utils.signals import attach_shutdown_handlers
 
 
 async def run_pdfs(limit: int | None = None) -> None:

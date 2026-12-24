@@ -1,7 +1,7 @@
 from typing import Any
 
-from src.domain.enums import DocumentStatus
-from src.storage.connection import pool
+from scraper.domain.enums import DocumentStatus
+from scraper.storage.connection import pool
 
 
 async def enqueue_document(permit_id: int, doc_type: str, source_url: str) -> None:

@@ -2,8 +2,8 @@ import argparse
 import asyncio
 import sys
 
-from src.storage.connection import pool
-from src.workers.detail_worker import run_details
+from scraper.storage.connection import pool
+from scraper.workers.detail_worker import run_details
 
 
 async def main() -> None:

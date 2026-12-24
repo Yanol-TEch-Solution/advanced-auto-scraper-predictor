@@ -1,7 +1,7 @@
 import asyncio
 import signal
 
-from src.utils.logging import logger
+from scraper.utils.logging import logger
 
 
 def attach_shutdown_handlers(stop_event: asyncio.Event) -> None:

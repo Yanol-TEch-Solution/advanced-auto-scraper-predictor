@@ -13,7 +13,7 @@ from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
 from backend.core.config import settings
 from backend.db.pool import pool
-from src.utils.logging import logger
+from scraper.utils.logging import logger
 
 _pending: set[asyncio.Task[None]] = set()
 _MAX_VALUE_LENGTH = 200
