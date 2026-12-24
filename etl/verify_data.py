@@ -65,7 +65,7 @@ CROSS JOIN LATERAL (SELECT upper(trim(COALESCE(d.currency->>'shortName', s."curr
 CREATE TEMP TABLE raw_items AS
 SELECT i.id, p.id AS permit_id, p.month, p.submodule, p.currency, p.supplier_country,
        (i.product->>'id')::bigint AS product_id, p.submodule_name,
-       upper(btrim(regexp_replace(i.product->>'genericName', '\s+', ' ', 'g'))) AS name_key,
+       upper(btrim(regexp_replace(i.product->>'genericName', '[\s\u00a0]+', ' ', 'g'))) AS name_key,
        i."manufacturerAddress"->'manufacturer'->>'id' AS maker_id,
        i."manufacturerAddress"->'manufacturer'->>'countryID' AS country_id,
        i.quantity, i."unitPrice" AS unit_price, i.amount
