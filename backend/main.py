@@ -26,9 +26,11 @@ async def lifespan(_: FastAPI) -> AsyncIterator[None]:
     if sys.platform == "win32" and isinstance(asyncio.get_running_loop(), asyncio.ProactorEventLoop):
         raise RuntimeError("On Windows, start with: uvicorn backend.main:app --loop backend.core.loop:selector_loop")
     await pool.open(wait=True, timeout=15)
+    preparing = asyncio.create_task(catalog.prepare_default_pages())
     try:
         yield
     finally:
+        preparing.cancel()
         await flush_audit()
         await pool.close()
 

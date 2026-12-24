@@ -2,6 +2,7 @@
 
 import asyncio
 import math
+from datetime import date
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Query
@@ -24,6 +25,10 @@ from backend.schemas.catalog import (
     ReportQuery,
     SelectedName,
 )
+from src.utils.logging import logger
+
+# The same as DEFAULT_FROM in web/src/lib/validators/analytics.ts
+DEFAULT_FROM = date(2021, 1, 1)
 
 router = APIRouter(prefix="/api/v1/catalog", tags=["catalog"], dependencies=[Depends(limit_analytics)])
 
@@ -81,3 +86,14 @@ async def _report(query: ReportQuery) -> CatalogReport:
         prices=[CatalogPrice(**row) for row in prices],
         permits=[CatalogPermit(**row) for row in permits],
     )
+
+
+async def prepare_default_pages() -> None:
+    """Runs after the start of the API: what both pages show first covers every permit line and is slow to add up."""
+    try:
+        for submodule in ("MDCN", "MD"):
+            default = {"submodule": submodule, "from": DEFAULT_FROM}
+            await catalog_names(NamesQuery.model_validate(default))
+            await catalog_report(ReportQuery.model_validate(default))
+    except Exception as exc:  # the pages still work, only slower
+        logger.error("default_pages_not_prepared", error=str(exc))

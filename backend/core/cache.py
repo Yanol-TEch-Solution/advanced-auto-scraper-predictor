@@ -1,37 +1,41 @@
-"""Remembers finished reports for a while. The data only changes when the ETL runs."""
+"""Remembers finished reports until the ETL has written new data."""
 
 import asyncio
-import time
 from collections.abc import Awaitable, Callable, Hashable
 from typing import Any
 
-TTL_SECONDS = 600
-MAX_ENTRIES = 200
+from backend.db.pool import fetch_one
 
-_entries: dict[Hashable, tuple[float, asyncio.Task[Any]]] = {}
+MAX_ENTRIES = 300
+
+_entries: dict[Hashable, asyncio.Task[Any]] = {}
+
+
+async def _data_version() -> int:
+    """PostgreSQL gives a materialized view a new file on every refresh, and the ETL ends with one."""
+    row = await fetch_one("SELECT pg_relation_filenode('mv_product_lines') AS version")
+    assert row is not None
+    return int(row["version"])
 
 
 async def remember[T](key: Hashable, make: Callable[[], Awaitable[T]]) -> T:
     """The remembered result for the key, or a new one. Requests that arrive together share one query."""
-    now = time.monotonic()
-    entry = _entries.get(key)
-    if entry is None or entry[0] < now:
+    versioned = (await _data_version(), key)
+    task = _entries.get(versioned)
+    if task is None:
 
         async def run() -> T:
             return await make()
 
-        entry = (now + TTL_SECONDS, asyncio.create_task(run()))
-        _entries.pop(key, None)
-        _entries[key] = entry
+        task = _entries[versioned] = asyncio.create_task(run())
         while len(_entries) > MAX_ENTRIES:
-            _entries.pop(next(iter(_entries)))
+            del _entries[next(iter(_entries))]
     try:
         # A visitor who leaves must not cancel the query for the others.
-        result: T = await asyncio.shield(entry[1])
+        result: T = await asyncio.shield(task)
         return result
     except Exception:
-        if _entries.get(key) is entry:
-            del _entries[key]
+        _entries.pop(versioned, None)
         raise
 
 
