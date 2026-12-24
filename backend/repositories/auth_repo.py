@@ -151,20 +151,28 @@ async def replace_totp_secret(user_id: int, secret: str) -> Row | None:
         return row
 
 
-async def list_audit_logs(pattern: str | None, outcome: str, limit: int, offset: int) -> tuple[list[Row], int]:
-    params = {"pattern": pattern, "outcome": outcome, "limit": limit, "offset": offset}
+_RECENT = SQL("(%(days)s = 0 OR a.created_at >= NOW() - make_interval(days => %(days)s))")
+
+
+async def list_audit_logs(
+    pattern: str | None, outcome: str, kind: str, days: int, limit: int, offset: int
+) -> tuple[list[Row], int]:
+    params = {"pattern": pattern, "outcome": outcome, "kind": kind, "days": days, "limit": limit, "offset": offset}
     where = SQL(
         """
-        WHERE (%(pattern)s::text IS NULL OR concat_ws(' ', user_email, action_name, path, ip_address) ILIKE %(pattern)s)
+        WHERE (%(pattern)s::text IS NULL
+               OR concat_ws(' ', user_email, action_name, path, ip_address) ILIKE %(pattern)s)
           AND (%(outcome)s = '' OR (status_code < 400) = (%(outcome)s = 'success'))
+          AND (%(kind)s = '' OR (action_name = 'page_visit') = (%(kind)s = 'visits'))
+          AND {}
         """
-    )
-    total = await fetch_one(SQL("SELECT COUNT(*) AS total FROM audit_logs ") + where, params)
+    ).format(_RECENT)
+    total = await fetch_one(SQL("SELECT COUNT(*) AS total FROM audit_logs a ") + where, params)
     rows = await fetch_all(
         SQL(
             """
             SELECT id, user_email, user_role, ip_address, method, path, action_name, query_summary, status_code,
-                   latency_ms, created_at FROM audit_logs
+                   latency_ms, user_agent, created_at FROM audit_logs a
             """
         )
         + where
@@ -173,3 +181,52 @@ async def list_audit_logs(pattern: str | None, outcome: str, limit: int, offset:
     )
     assert total is not None
     return rows, total["total"]
+
+
+async def audit_totals(days: int) -> Row:
+    row = await fetch_one(
+        SQL(
+            """
+            SELECT COUNT(*) FILTER (WHERE action_name = 'page_visit') AS visits,
+                   COUNT(DISTINCT user_id) AS people, COUNT(DISTINCT ip_address) AS addresses
+            FROM audit_logs a WHERE {}
+            """
+        ).format(_RECENT),
+        {"days": days},
+    )
+    assert row is not None
+    return row
+
+
+async def audit_people(days: int) -> list[Row]:
+    return await fetch_all(
+        SQL(
+            """
+            SELECT a.user_email AS email, u.full_name, u.role,
+                   COUNT(*) FILTER (WHERE a.action_name = 'page_visit') AS visits,
+                   COUNT(*) FILTER (WHERE a.action_name <> 'page_visit') AS requests,
+                   COUNT(*) FILTER (WHERE a.status_code >= 400) AS failures,
+                   mode() WITHIN GROUP (ORDER BY a.path) FILTER (WHERE a.action_name = 'page_visit') AS top_page,
+                   COALESCE(array_agg(DISTINCT a.ip_address) FILTER (WHERE a.ip_address IS NOT NULL), '{{}}')
+                       AS ip_addresses,
+                   MIN(a.created_at) AS first_seen, MAX(a.created_at) AS last_seen
+            FROM audit_logs a LEFT JOIN users u ON u.email = a.user_email
+            WHERE {}
+            GROUP BY a.user_email, u.full_name, u.role ORDER BY last_seen DESC LIMIT 200
+            """
+        ).format(_RECENT),
+        {"days": days},
+    )
+
+
+async def audit_pages(days: int) -> list[Row]:
+    return await fetch_all(
+        SQL(
+            """
+            SELECT path, COUNT(*) AS visits, COUNT(DISTINCT user_email) AS people, MAX(created_at) AS last_visit
+            FROM audit_logs a WHERE action_name = 'page_visit' AND {}
+            GROUP BY path ORDER BY visits DESC, path LIMIT 50
+            """
+        ).format(_RECENT),
+        {"days": days},
+    )

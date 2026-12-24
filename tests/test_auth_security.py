@@ -224,6 +224,52 @@ def test_auth_and_data_requests_are_audited(client: TestClient, make_user: MakeU
     )
 
 
+def test_page_visits_are_reported_with_the_real_address(
+    client: TestClient, make_user: MakeUser, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from backend.core.audit import flush_audit
+
+    monkeypatch.setattr(settings, "TRUSTED_PROXIES", ["testclient"])
+    user = make_user("ADMIN")
+    headers = {"user-agent": "Test Browser", "x-forwarded-for": "1.2.3.4, ::ffff:10.0.0.7"}
+    assert client.post("/api/v1/visits", json={"path": "/login"}, headers=headers).status_code == 204
+    login(client, user)
+    visit = {"path": "/globe", "query": {"country": "IN", "to": ""}}
+    for _ in range(2):
+        client.post("/api/v1/visits", json=visit, headers=headers)
+    assert client.post("/api/v1/visits", json={"path": "https://elsewhere.example"}).status_code == 422
+    assert client.portal is not None
+    client.portal.call(flush_audit)
+
+    rows = client.get("/api/v1/admin/audit-logs", params={"kind": "visits", "q": "/globe", "days": 1}).json()["rows"]
+    assert len(rows) == 2
+    row = rows[0]
+    assert (row["userEmail"], row["userRole"], row["userAgent"]) == (user["email"], "ADMIN", "Test Browser")
+    assert (row["method"], row["path"], row["querySummary"]) == ("VISIT", "/globe", {"country": "IN"})
+    assert row["ipAddress"] == "10.0.0.7"  # the first address is only what the visitor claimed
+
+    report = client.get("/api/v1/admin/audit-report", params={"days": 1}).json()
+    person = next(p for p in report["peopleRows"] if p["email"] == user["email"])
+    assert (person["visits"], person["topPage"]) == (2, "/globe") and "10.0.0.7" in person["ipAddresses"]
+    assert next(p for p in report["peopleRows"] if p["email"] is None)["visits"] >= 1
+    assert next(p for p in report["pageRows"] if p["path"] == "/globe")["visits"] == 2
+
+
+def test_a_forged_address_is_not_recorded(monkeypatch: pytest.MonkeyPatch) -> None:
+    from starlette.requests import Request
+
+    from backend.core.audit import client_ip
+
+    def seen(peer: str, forwarded: str) -> str:
+        scope = {"type": "http", "client": (peer, 1), "headers": [(b"x-forwarded-for", forwarded.encode())]}
+        return client_ip(Request(scope))
+
+    monkeypatch.setattr(settings, "TRUSTED_PROXIES", ["127.0.0.1"])
+    assert seen("203.0.113.9", "1.2.3.4") == "203.0.113.9"
+    assert seen("127.0.0.1", "not an address") == "127.0.0.1"
+    assert seen("127.0.0.1", "192.168.1.5") == "192.168.1.5"
+
+
 def test_audit_log_is_append_only(client: TestClient, db: psycopg.Connection) -> None:
     db.execute(
         "INSERT INTO audit_logs (method, path, action_name, status_code, latency_ms) VALUES ('GET', '/', 'x', 200, 1)"

@@ -19,6 +19,7 @@ READ_ACCESS = {
     "/api/v1/entities/products/300": (ANALYST, SCIENTIST, ADMIN),
     "/api/v1/admin/users": (SCIENTIST, ADMIN),
     "/api/v1/admin/audit-logs": (SCIENTIST, ADMIN),
+    "/api/v1/admin/audit-report": (SCIENTIST, ADMIN),
 }
 
 
@@ -45,7 +46,13 @@ def test_only_health_and_auth_routes_are_public(client: TestClient) -> None:
             url = url.replace("{permit_id}", "1").replace("{user_id}", "1")
             if client.request(method, url).status_code != 401:
                 public.add(path)
-    assert public == {"/api/v1/health", "/api/v1/auth/login", "/api/v1/auth/mfa-verify", "/api/v1/auth/logout"}
+    assert public == {
+        "/api/v1/health",
+        "/api/v1/auth/login",
+        "/api/v1/auth/mfa-verify",
+        "/api/v1/auth/logout",
+        "/api/v1/visits",  # counts visits to the sign-in page; returns nothing
+    }
 
 
 @pytest.mark.parametrize("role", [VIEWER, ANALYST, SCIENTIST])

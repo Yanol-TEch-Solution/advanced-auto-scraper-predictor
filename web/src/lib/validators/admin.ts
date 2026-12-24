@@ -22,6 +22,9 @@ export const auditQuerySchema = z.object({
   page: pageNumber,
   q: text(200),
   outcome: z.enum(["", "success", "failure"]).default("").catch(""),
+  kind: z.enum(["", "visits", "requests"]).default("visits").catch("visits"),
+  // 0 means since the beginning
+  days: z.coerce.number().int().min(0).max(3650).default(7).catch(7),
 });
 
 export type AuditQuery = z.output<typeof auditQuerySchema>;

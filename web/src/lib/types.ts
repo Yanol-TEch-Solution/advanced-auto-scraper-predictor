@@ -46,7 +46,30 @@ export interface AuditLog {
   querySummary: Record<string, unknown>;
   statusCode: number;
   latencyMs: number;
+  userAgent: string | null;
   createdAt: string;
+}
+
+/** `email` is null for visitors who were not signed in. */
+export interface AuditPerson {
+  email: string | null;
+  fullName: string | null;
+  role: Role | null;
+  visits: number;
+  requests: number;
+  failures: number;
+  topPage: string | null;
+  ipAddresses: string[];
+  firstSeen: string;
+  lastSeen: string;
+}
+
+export interface AuditReport {
+  visits: number;
+  people: number;
+  addresses: number;
+  peopleRows: AuditPerson[];
+  pageRows: { path: string; visits: number; people: number; lastVisit: string }[];
 }
 
 export interface Page<T> {

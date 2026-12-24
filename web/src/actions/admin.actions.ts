@@ -3,7 +3,7 @@
 import { revalidatePath } from "next/cache";
 import type { ActionResult } from "@/lib/action-result";
 import { backendJson, validated } from "@/lib/backend-fetch";
-import type { AdminUser, AuditLog, Page, Role, TotpSetup } from "@/lib/types";
+import type { AdminUser, AuditLog, AuditReport, Page, Role, TotpSetup } from "@/lib/types";
 import {
   auditQuerySchema,
   createUserSchema,
@@ -51,4 +51,10 @@ export async function resetTotpAction(id: number): Promise<ActionResult<TotpSetu
 
 export async function listAuditLogsAction(input: AuditQuery): Promise<ActionResult<Page<AuditLog>>> {
   return validated(auditQuerySchema, input, (query) => backendJson<Page<AuditLog>>("/admin/audit-logs", { query }));
+}
+
+export async function getAuditReportAction(days: AuditQuery["days"]): Promise<ActionResult<AuditReport>> {
+  return validated(auditQuerySchema.shape.days, days, (value) =>
+    backendJson<AuditReport>("/admin/audit-report", { query: { days: value } })
+  );
 }

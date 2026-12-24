@@ -1,12 +1,14 @@
 from datetime import datetime
 from typing import Annotated, Literal
 
-from pydantic import Field, StringConstraints
+from pydantic import Field, StringConstraints, field_validator
 
 from backend.core.security import MAX_PASSWORD_LENGTH, MIN_PASSWORD_LENGTH
 from backend.schemas.base import Dto, InputDto
 
 Role = Literal["VIEWER", "ANALYST", "DATA_SCIENTIST", "ADMIN"]
+# How far back the activity report goes. 0 means everything.
+AuditDays = Annotated[int, Field(ge=0, le=3650)]
 
 Email = Annotated[
     str,
@@ -76,6 +78,7 @@ class AuditLogOut(Dto):
     query_summary: dict[str, object]
     status_code: int
     latency_ms: int
+    user_agent: str | None
     created_at: datetime
 
 
@@ -90,3 +93,49 @@ class AuditLogQuery(InputDto):
     page_size: int = Field(default=50, ge=10, le=100)
     q: str = Field(default="", max_length=200)
     outcome: Literal["", "success", "failure"] = ""
+    kind: Literal["", "visits", "requests"] = ""
+    days: AuditDays = 0
+
+
+class AuditReportQuery(InputDto):
+    days: AuditDays = 0
+
+
+class AuditPerson(Dto):
+    """Everything one account did. `email` is None for visitors who were not signed in."""
+
+    email: str | None
+    full_name: str | None
+    role: Role | None
+    visits: int
+    requests: int
+    failures: int
+    top_page: str | None
+    ip_addresses: list[str]
+    first_seen: datetime
+    last_seen: datetime
+
+
+class AuditPage(Dto):
+    path: str
+    visits: int
+    people: int
+    last_visit: datetime
+
+
+class AuditReport(Dto):
+    visits: int
+    people: int
+    addresses: int
+    people_rows: list[AuditPerson]
+    page_rows: list[AuditPage]
+
+
+class VisitRequest(InputDto):
+    path: str = Field(max_length=300, pattern=r"^/")
+    query: dict[str, str] = Field(default_factory=dict, max_length=30)
+
+    @field_validator("query")
+    @classmethod
+    def _shorten(cls, query: dict[str, str]) -> dict[str, str]:
+        return {key[:64]: value[:200] for key, value in query.items() if value}
