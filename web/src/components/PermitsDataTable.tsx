@@ -32,6 +32,7 @@ import {
   DropdownMenu,
   DropdownMenuCheckboxItem,
   DropdownMenuContent,
+  DropdownMenuGroup,
   DropdownMenuLabel,
   DropdownMenuSeparator,
   DropdownMenuTrigger,
@@ -58,6 +59,22 @@ import type { FilterOptions, PermitListRow } from "@/lib/types";
 import { PAGE_SIZES, type PermitQuery } from "@/lib/validators/permits";
 
 const ALL_VALUE = "__ALL__";
+const COLUMN_NAMES: Record<string, string> = {
+  id: "ID",
+  importPermitNumber: "Permit / App #",
+  performaInvoiceNumber: "Pro-forma #",
+  status: "Status",
+  agentName: "Importer / Agent",
+  supplierName: "Supplier",
+  logistics: "Port & Mode",
+  paymentMode: "Payment",
+  amount: "Amount",
+  requestedDate: "Requested",
+  decisionDate: "Decision Date",
+  assignedUser: "Assigned User",
+};
+/** Stays at the right edge when the table is wider than the window. */
+const pinned = (columnId: string) => (columnId === "actions" ? "sticky right-0" : "");
 const ACCESSORY_LABELS = { "": "Products & Accessories", true: "Accessories only", false: "Without accessories" };
 
 function fmtMoney(amount: number | null, symbol: string | null, currency: string | null) {
@@ -230,7 +247,7 @@ export function PermitsDataTable({
               {row.original.status ?? row.original.statusCode ?? "Unknown"}
             </Badge>
             {row.original.submodule && (
-              <span className="text-[11px] font-medium text-muted-foreground">
+              <span className="text-xs font-medium text-muted-foreground">
                 {row.original.submodule}
               </span>
             )}
@@ -455,21 +472,22 @@ export function PermitsDataTable({
               }
             />
             <DropdownMenuContent align="end" className="w-52">
-              <DropdownMenuLabel>Toggle Columns</DropdownMenuLabel>
-              <DropdownMenuSeparator />
-              {table
-                .getAllLeafColumns()
-                .filter((c) => c.id !== "actions")
-                .map((col) => (
-                  <DropdownMenuCheckboxItem
-                    key={col.id}
-                    className="capitalize"
-                    checked={col.getIsVisible()}
-                    onCheckedChange={(val) => col.toggleVisibility(Boolean(val))}
-                  >
-                    {col.id}
-                  </DropdownMenuCheckboxItem>
-                ))}
+              <DropdownMenuGroup>
+                <DropdownMenuLabel>Toggle Columns</DropdownMenuLabel>
+                <DropdownMenuSeparator />
+                {table
+                  .getAllLeafColumns()
+                  .filter((c) => c.id !== "actions")
+                  .map((col) => (
+                    <DropdownMenuCheckboxItem
+                      key={col.id}
+                      checked={col.getIsVisible()}
+                      onCheckedChange={(val) => col.toggleVisibility(Boolean(val))}
+                    >
+                      {COLUMN_NAMES[col.id] ?? col.id}
+                    </DropdownMenuCheckboxItem>
+                  ))}
+              </DropdownMenuGroup>
             </DropdownMenuContent>
           </DropdownMenu>
 
@@ -648,7 +666,7 @@ export function PermitsDataTable({
                 {hg.headers.map((header) => (
                   <TableHead
                     key={header.id}
-                    className="px-4 py-3 text-xs font-semibold uppercase tracking-wide text-muted-foreground"
+                    className={`bg-muted px-4 py-3 text-xs font-bold uppercase tracking-wide ${pinned(header.column.id)}`}
                   >
                     {header.isPlaceholder
                       ? null
@@ -669,7 +687,7 @@ export function PermitsDataTable({
               table.getRowModel().rows.map((row) => (
                 <TableRow key={row.id}>
                   {row.getVisibleCells().map((cell) => (
-                    <TableCell key={cell.id} className="px-4 py-3">
+                    <TableCell key={cell.id} className={`px-4 py-3 ${pinned(cell.column.id)} ${cell.column.id === "actions" ? "bg-card" : ""}`}>
                       {flexRender(cell.column.columnDef.cell, cell.getContext())}
                     </TableCell>
                   ))}
