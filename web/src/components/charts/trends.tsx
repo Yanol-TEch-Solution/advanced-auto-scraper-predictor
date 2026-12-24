@@ -39,6 +39,20 @@ function flatten(nodes: TreeNode[], path: string[] = []): ChartTable["rows"] {
   });
 }
 
+/** Share of the drawing below which a block has no room for its name. The tooltip and the table still show it. */
+const MIN_LABEL_SHARE = 0.004;
+
+function blockLabel(item: unknown): string {
+  const { name, value, treePathInfo } = item as {
+    name: string;
+    value: number;
+    treePathInfo: { value: number }[];
+  };
+  // A generic name is drawn next to all others, a brand only next to the brands of the same name.
+  const whole = treePathInfo[treePathInfo.length > 3 ? treePathInfo.length - 2 : 0]?.value || value;
+  return value / whole < MIN_LABEL_SHARE ? "" : `${name}\n${fmtCompactUsd(value)}`;
+}
+
 /** White text is not readable on the orange of the devices, so each branch carries its own text colour. */
 function withLabelColor(node: TreeNode, color: string): object {
   return {
@@ -85,7 +99,8 @@ export function HierarchyChart({ hierarchy }: { hierarchy: Hierarchy }) {
             leafDepth: 2,
             data,
             breadcrumb: { bottom: 0, itemStyle: { color: GRID, textStyle: { color: INK } } },
-            label: { overflow: "truncate", formatter: ({ name, value }) => `${name}\n${fmtCompactUsd(Number(value))}` },
+            drillDownIcon: "",
+            label: { overflow: "truncate", formatter: blockLabel },
             upperLabel: { show: true, height: 22 },
             itemStyle: { borderColor: SURFACE, borderWidth: 2, gapWidth: 2 },
             levels: [
@@ -143,7 +158,7 @@ export function HierarchyChart({ hierarchy }: { hierarchy: Hierarchy }) {
       }
       table={{ columns: [...LEVELS, "Value"], rows: flatten(tree) }}
     >
-      <EChart option={option} height={540} label="USD value by product hierarchy" />
+      <EChart option={option} height={760} label="USD value by product hierarchy" />
     </ChartCard>
   );
 }
