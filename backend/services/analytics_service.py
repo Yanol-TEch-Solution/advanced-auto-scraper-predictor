@@ -22,11 +22,13 @@ from backend.schemas.analytics import (
     DensityPoint,
     Distributions,
     Funnel,
+    Hierarchy,
     Histogram,
     HistogramBin,
     Kpis,
     LifecycleBar,
-    MonthCategoryCell,
+    MonthNameCell,
+    NameCoverage,
     PriceAnalysis,
     PriceGroup,
     PriceQuery,
@@ -154,42 +156,43 @@ async def broker_matrix(f: AnalyticsFilters) -> BrokerMatrix:
     )
 
 
-def build_tree(rows: list[Row], limits: tuple[int, ...] = (4, 8, 6, 6)) -> list[TreeNode]:
-    """Submodule -> category -> pharmacological class -> INN, folding each level's tail into Other.
+def build_tree(rows: list[Row]) -> list[TreeNode]:
+    """Submodule -> generic name -> brand."""
+    tree: defaultdict[str, defaultdict[str, list[TreeNode]]] = defaultdict(lambda: defaultdict(list))
+    for row in rows:
+        tree[row["submodule_name"]][row["name"]].append(TreeNode(name=row["brand"], value=float(row["amount_usd"])))
 
-    A missing level (devices have no pharmacological class) is skipped instead of shown as Unknown.
-    """
-    levels = ("submodule_name", "product_category", "pharmacological_class", "inn_name")
+    def node(name: str, children: list[TreeNode]) -> TreeNode:
+        ordered = sorted(children, key=lambda child: (-child.value, child.name))
+        return TreeNode(name=name, value=sum(child.value for child in children), children=ordered)
 
-    def build(subset: list[Row], depth: int) -> list[TreeNode]:
-        if depth == len(levels):
-            return []
-        groups: defaultdict[str | None, list[Row]] = defaultdict(list)
-        for row in subset:
-            groups[row[levels[depth]]].append(row)
-        if set(groups) == {None}:
-            return build(subset, depth + 1)
-
-        totals = {name: sum(float(r["amount_usd"]) for r in members) for name, members in groups.items()}
-        ranked = sorted((n for n in groups if n is not None), key=lambda n: (-totals[n], n))
-        kept, tail = ranked[: limits[depth]], ranked[limits[depth] :]
-        nodes = [TreeNode(name=n, value=totals[n], children=build(groups[n], depth + 1)) for n in kept]
-        rest = sum(totals[n] for n in tail) + totals.get(None, 0.0)
-        return [*nodes, TreeNode(name=OTHER, value=rest)] if rest > 0 else nodes
-
-    return build(rows, 0)
+    top = [node(sub, [node(name, brands) for name, brands in names.items()]) for sub, names in tree.items()]
+    return sorted(top, key=lambda n: -n.value)
 
 
-async def hierarchy(f: AnalyticsFilters) -> list[TreeNode]:
-    return build_tree(await repo.category_hierarchy(f))
+async def hierarchy(f: AnalyticsFilters) -> Hierarchy:
+    """The 200 largest names per submodule. What they leave out is stated, never lumped together."""
+    tree = build_tree(await repo.largest_names(f, 200))
+    shown = {node.name: node for node in tree}
+    return Hierarchy(
+        tree=tree,
+        coverage=[
+            NameCoverage(
+                **row,
+                names_shown=len(shown[row["submodule"]].children) if row["submodule"] in shown else 0,
+                shown_usd=shown[row["submodule"]].value if row["submodule"] in shown else 0,
+            )
+            for row in await repo.name_totals(f)
+        ],
+    )
 
 
 async def trends(f: AnalyticsFilters) -> list[TrendPoint]:
     return [TrendPoint(**row) for row in await repo.trends(f)]
 
 
-async def month_category(f: AnalyticsFilters) -> list[MonthCategoryCell]:
-    return [MonthCategoryCell(**row) for row in await repo.month_category(f)]
+async def month_names(f: AnalyticsFilters) -> list[MonthNameCell]:
+    return [MonthNameCell(**row) for row in await repo.month_names(f, 25)]
 
 
 async def day_hour(f: AnalyticsFilters) -> list[DayHourCell]:

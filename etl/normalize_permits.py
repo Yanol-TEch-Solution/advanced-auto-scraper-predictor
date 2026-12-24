@@ -27,7 +27,7 @@ from etl.reference_data import manufacturer_country, supplier_country
 BATCH_SIZE = 500
 Json = dict[str, Any]
 
-MATERIALIZED_VIEWS = ("mv_monthly_trends", "mv_geo_flows", "mv_sankey_flows", "mv_category_hierarchy")
+MATERIALIZED_VIEWS = ("mv_monthly_trends", "mv_geo_flows", "mv_sankey_flows", "mv_product_lines")
 
 # Canonical IDs are absent on purpose: they are assigned after all names are known.
 PERMIT_COLUMNS = (
@@ -41,7 +41,7 @@ PERMIT_COLUMNS = (
 )  # fmt: skip
 PRODUCT_COLUMNS = (
     "product_id", "brand_name", "generic_name", "full_item_name", "product_status", "inn_id", "inn_name",
-    "hs_code_id", "hs_code", "product_category", "pharmacological_class", "atc_codes", "dosage_form",
+    "hs_code_id", "hs_code", "atc_codes", "dosage_form",
     "dosage_strength_raw", "dosage_strength_val", "dosage_unit", "admin_route", "storage_condition_raw",
     "storage_class", "shelf_life_str", "intended_use", "registration_date", "expiry_date", "is_expired",
 )  # fmt: skip
@@ -106,8 +106,6 @@ class NameCounts:
 
     entities: Counter[RawEntity] = field(default_factory=Counter)
     inn: dict[int, Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
-    pharma_class: dict[int, Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
-    category: dict[int, Counter[str]] = field(default_factory=lambda: defaultdict(Counter))
 
     def add_entity(
         self, kind: EntityType, source_id: int | None, name: str | None, country: tuple[str | None, str | None]
@@ -129,8 +127,6 @@ def product_row(product: Json) -> tuple[Any, ...]:
     dosage_unit = text(product.get("dosageUnitName")) or text(product.get("dosageUnit"))
     dosage = parse_dosage(strength, dosage_unit, product.get("fullItemName"))
     storage = text(product.get("storageCondition"))
-    pharma_id = product.get("pharmacologicalClassificationID")
-    category_id = product.get("productCategoryID")
     route_id = product.get("adminRouteID")
     generic = text(product.get("genericName"))
     atc_codes = [c for a in product.get("productATCs") or [] if (c := text(a.get("atcCode") or a.get("code")))]
@@ -144,8 +140,6 @@ def product_row(product: Json) -> tuple[Any, ...]:
         " ".join(generic.upper().split()) if generic else None,
         product.get("hsCodeID"),
         text(product.get("hsCode")),
-        "No category" if category_id is None else f"Category {category_id}",
-        f"Class {pharma_id}" if pharma_id is not None else None,
         atc_codes,
         " ".join(dosage_form.upper().split()) if dosage_form else None,
         strength,
@@ -184,13 +178,8 @@ def add_permit(batch: Batch, names: NameCounts, row: tuple[Any, ...]) -> None:
         product = item["product"]
         product_id = product["id"]
         batch.products[product_id] = product_row(product)
-        if generic := batch.products[product_id][6]:
-            if product.get("innid") is not None:
-                names.inn[product["innid"]][generic] += 1
-            if product.get("pharmacologicalClassificationID") is not None:
-                names.pharma_class[product["pharmacologicalClassificationID"]][generic] += 1
-            if product.get("productCategoryID") is not None:
-                names.category[product["productCategoryID"]][generic] += 1
+        if (generic := batch.products[product_id][6]) and product.get("innid") is not None:
+            names.inn[product["innid"]][generic] += 1
 
         manufacturer = (item.get("manufacturerAddress") or {}).get("manufacturer") or {}
         mfg_code, mfg_country_name = manufacturer_country(manufacturer.get("countryID"))
@@ -387,11 +376,7 @@ def assign_canonical_ids(conn: psycopg.Connection, entities: list[CanonicalEntit
 
 
 def label_products(conn: psycopg.Connection, names: NameCounts) -> None:
-    """Give each INN, pharmacological class and category one label.
-
-    The source has only IDs for them. An INN takes its most used generic name; a class or a
-    category is its ID plus its most used generic name ("Class 68 (e.g. METRONIDAZOLE)").
-    """
+    """Give each INN one label, its most used generic name. The source has only an ID for it."""
 
     def top(counts: Counter[str]) -> str:
         return min(counts, key=lambda n: (-counts[n], n))
@@ -401,14 +386,6 @@ def label_products(conn: psycopg.Connection, names: NameCounts) -> None:
             "UPDATE normalized_products SET inn_name = %s WHERE inn_id = %s AND inn_name IS DISTINCT FROM %s",
             [(top(c), inn_id, top(c)) for inn_id, c in names.inn.items()],
         )
-        for column, word, groups in (
-            ("pharmacological_class", "Class", names.pharma_class),
-            ("product_category", "Category", names.category),
-        ):
-            cur.executemany(
-                sql.SQL("UPDATE normalized_products SET {0} = %s WHERE {0} = %s").format(sql.Identifier(column)),
-                [(f"{word} {i} (e.g. {top(c)[:60]})", f"{word} {i}") for i, c in groups.items()],
-            )
 
 
 def refresh_views(conn: psycopg.Connection) -> None:

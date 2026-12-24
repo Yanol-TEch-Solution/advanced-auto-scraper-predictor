@@ -12,7 +12,6 @@
 
 import asyncio
 import math
-import re
 import sys
 from collections.abc import Iterable
 from datetime import date
@@ -23,7 +22,9 @@ from psycopg.rows import dict_row, tuple_row
 
 from backend.core.loop import selector_loop
 from backend.db.pool import pool
+from backend.repositories import catalog_repo as catalog
 from backend.schemas.analytics import AnalyticsFilters, PriceQuery
+from backend.schemas.catalog import NamesQuery, ReportQuery
 from backend.services import analytics_service as api
 from config.settings import settings
 
@@ -35,7 +36,7 @@ FILTERS: list[dict[str, Any]] = [
 ]
 
 # A copy of the raw values in temporary tables. The time zone is UTC, as in the source.
-RAW_COPY = """
+RAW_COPY = r"""
 SET TIME ZONE 'UTC';
 CREATE TEMP TABLE raw_permits AS
 SELECT p.id, d.agent->>'id' AS agent_id, d.supplier->>'id' AS supplier_id,
@@ -63,7 +64,8 @@ CROSS JOIN LATERAL (SELECT upper(trim(COALESCE(d.currency->>'shortName', s."curr
 
 CREATE TEMP TABLE raw_items AS
 SELECT i.id, p.id AS permit_id, p.month, p.submodule, p.currency, p.supplier_country,
-       (i.product->>'id')::bigint AS product_id, i.product->>'productCategoryID' AS category_id,
+       (i.product->>'id')::bigint AS product_id, p.submodule_name,
+       upper(btrim(regexp_replace(i.product->>'genericName', '\s+', ' ', 'g'))) AS name_key,
        i."manufacturerAddress"->'manufacturer'->>'id' AS maker_id,
        i."manufacturerAddress"->'manufacturer'->>'countryID' AS country_id,
        i.quantity, i."unitPrice" AS unit_price, i.amount
@@ -282,31 +284,49 @@ async def check_charts(conn: psycopg.Connection[dict[str, Any]], report: Report,
             1,
         ),
     )
-    matrix, sankey, tree = await api.broker_matrix(f), await api.sankey(f), await api.hierarchy(f)
+    matrix, sankey, names = await api.broker_matrix(f), await api.sankey(f), await api.hierarchy(f)
     [routes] = rows(f"SELECT {usd} AS total, {direct} AS direct, {broker} AS broker FROM {items}")
     report.compare(
-        f"Direct against broker, trade flow, treemap totals{label}",
+        f"Direct against broker, trade flow, name totals{label}",
         {
             "routes": (matrix.direct_usd, matrix.broker_usd),
             "matrix": (matrix.direct_usd + matrix.broker_usd + matrix.unknown_usd,),
             "sankey": (sum(link.amount_usd for link in sankey.links if link.source.startswith("0:")),),
-            "treemap": (sum(node.value for node in tree),),
+            "names": (sum(part.amount_usd for part in names.coverage),),
         },
         {
             "routes": (routes["direct"], routes["broker"]),
             "matrix": (routes["total"],),
             "sankey": (routes["total"],),
-            "treemap": (routes["total"],),
+            "names": (routes["total"],),
         },
     )
-    categories = [
-        ((c.month, m.group(1) if (m := re.match(r"Category (\d+)", c.category)) else None), c.amount_usd)
-        for c in await api.month_category(f)
-    ]
+    largest = f"""SELECT submodule_name, name_key, {usd} AS usd, ROW_NUMBER() OVER (
+                      PARTITION BY submodule_name ORDER BY SUM({USD.format("amount")}) DESC NULLS LAST, name_key)
+                      AS rank
+                  FROM {items}"""
     report.compare(
-        f"Month by category{label}",
-        {key: (value,) for key, value in categories},
-        table(f"SELECT month, category_id, {usd} FROM {items} AND month IS NOT NULL GROUP BY 1, 2", 2),
+        f"Treemap, every name{label}",
+        {
+            (part.name, " ".join(node.name.upper().split())): (node.value,)
+            for part in names.tree
+            for node in part.children
+        },
+        table(
+            f"SELECT submodule_name, name_key, usd FROM ({largest} GROUP BY 1, 2) t WHERE rank <= 200 AND usd > 0",
+            2,
+        ),
+    )
+    report.compare(
+        f"Month by name{label}",
+        {(c.month, c.submodule, c.key): (c.amount_usd,) for c in await api.month_names(f)},
+        table(
+            f"""SELECT r.month, r.submodule_name, r.name_key, {usd}
+                FROM (SELECT * FROM {items} AND month IS NOT NULL) r
+                JOIN ({largest} AND month IS NOT NULL GROUP BY 1, 2) t USING (submodule_name, name_key)
+                WHERE t.rank <= 25 AND t.usd > 0 GROUP BY 1, 2, 3""",
+            3,
+        ),
     )
     report.compare(
         f"Weekday by hour{label}",
@@ -359,6 +379,34 @@ async def check_prices(conn: psycopg.Connection[dict[str, Any]], report: Report)
         )
 
 
+async def check_names(conn: psycopg.Connection[dict[str, Any]], report: Report) -> None:
+    """Every medicine and device name, and the full report of the largest ones, against the raw lines."""
+    usd = f"COALESCE(SUM({USD.format('amount')}), 0)"
+    for submodule in ("MDCN", "MD"):
+        cur = conn.cursor(row_factory=tuple_row)
+        raw = cur.execute(
+            f"""SELECT name_key, {usd}, COUNT(DISTINCT permit_id), COUNT(*) FROM raw_items
+                WHERE submodule = %s GROUP BY 1""",
+            (submodule,),
+        ).fetchall()
+        shown: dict[Any, Any] = {}
+        page = pages = 1
+        while page <= pages:
+            query = NamesQuery(submodule=submodule, page=page, page_size=100, sort="name")
+            found, total = await catalog.names(query, None)
+            pages = math.ceil(total / 100)
+            shown |= {r["key"]: (r["amount_usd"], r["permits"], r["line_items"]) for r in found}
+            page += 1
+        report.compare(f"Every generic name [{submodule}]", shown, {row[0]: row[1:] for row in raw})
+        for name in sorted(raw, key=lambda row: -row[1])[:5]:
+            totals = await catalog.totals(ReportQuery(submodule=submodule, generic=[name[0]]))
+            report.compare(
+                f"Report of {name[0][:50]}",
+                {"totals": (totals["amount_usd"], totals["permits"], totals["line_items"])},
+                {"totals": name[1:]},
+            )
+
+
 async def main() -> int:
     if hasattr(sys.stdout, "reconfigure"):
         sys.stdout.reconfigure(encoding="utf-8")
@@ -372,6 +420,7 @@ async def main() -> int:
             for values in FILTERS:
                 await check_charts(conn, report, values)
             await check_prices(conn, report)
+            await check_names(conn, report)
     finally:
         await pool.close()
     print("\nEverything matches the raw permits." if not report.failures else f"\n{report.failures} checks differ.")

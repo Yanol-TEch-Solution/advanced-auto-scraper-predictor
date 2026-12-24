@@ -248,16 +248,40 @@ async def trade_routes(f: AnalyticsFilters) -> list[Row]:
     )
 
 
-async def category_hierarchy(f: AnalyticsFilters) -> list[Row]:
+_LINES_WHERE = SQL("{} AND {} AND (%(country)s::text IS NULL OR v.manufacturer_country_code = %(country)s)")
+
+
+async def largest_names(f: AnalyticsFilters, limit: int) -> list[Row]:
+    """The generic names with the most value in each submodule, split by brand."""
     return await fetch_all(
         SQL(
             """
-            SELECT submodule_name, product_category, pharmacological_class, inn_name, SUM(amount_usd) AS amount_usd
-            FROM mv_category_hierarchy v
-            WHERE {} AND {} AND (%(country)s::text IS NULL OR manufacturer_country_code = %(country)s)
-            GROUP BY 1, 2, 3, 4 HAVING SUM(amount_usd) > 0 ORDER BY 5 DESC
+            WITH lines AS (SELECT v.* FROM mv_product_lines v WHERE {}),
+            names AS (
+                SELECT submodule_code, name_key, SUM(line_amount_usd) AS amount_usd,
+                       ROW_NUMBER() OVER (PARTITION BY submodule_code ORDER BY SUM(line_amount_usd) DESC, name_key)
+                           AS rank
+                FROM lines GROUP BY 1, 2 HAVING SUM(line_amount_usd) > 0
+            )
+            SELECT l.submodule_name, l.name, COALESCE(l.brand, 'No brand recorded') AS brand,
+                   SUM(l.line_amount_usd) AS amount_usd
+            FROM lines l JOIN names n USING (submodule_code, name_key) WHERE n.rank <= %(limit)s
+            GROUP BY 1, 2, 3 HAVING SUM(l.line_amount_usd) > 0 ORDER BY 4 DESC
             """
-        ).format(_month_range("v", f), _submodule("v")),
+        ).format(_LINES_WHERE.format(_month_range("v", f), _submodule("v"))),
+        _params(f) | {"limit": limit},
+    )
+
+
+async def name_totals(f: AnalyticsFilters) -> list[Row]:
+    return await fetch_all(
+        SQL(
+            """
+            SELECT submodule_name AS submodule, COUNT(DISTINCT name_key) AS names,
+                   COALESCE(SUM(line_amount_usd), 0) AS amount_usd
+            FROM mv_product_lines v WHERE {} GROUP BY 1 ORDER BY 1
+            """
+        ).format(_LINES_WHERE.format(_month_range("v", f), _submodule("v"))),
         _params(f),
     )
 
@@ -276,18 +300,25 @@ async def trends(f: AnalyticsFilters) -> list[Row]:
     )
 
 
-async def month_category(f: AnalyticsFilters) -> list[Row]:
+async def month_names(f: AnalyticsFilters, limit: int) -> list[Row]:
+    """Monthly value of the largest generic names in each submodule."""
     return await fetch_all(
         SQL(
             """
-            SELECT decision_month AS month, product_category AS category, SUM(amount_usd) AS amount_usd
-            FROM mv_category_hierarchy v
-            WHERE decision_month IS NOT NULL AND {} AND {}
-              AND (%(country)s::text IS NULL OR manufacturer_country_code = %(country)s)
-            GROUP BY 1, 2 ORDER BY 1, 2
+            WITH lines AS (SELECT v.* FROM mv_product_lines v WHERE v.decision_month IS NOT NULL AND {}),
+            names AS (
+                SELECT submodule_code, name_key,
+                       ROW_NUMBER() OVER (PARTITION BY submodule_code ORDER BY SUM(line_amount_usd) DESC, name_key)
+                           AS rank
+                FROM lines GROUP BY 1, 2 HAVING SUM(line_amount_usd) > 0
+            )
+            SELECT l.decision_month AS month, l.submodule_name AS submodule, l.name_key AS key, l.name,
+                   COALESCE(SUM(l.line_amount_usd), 0) AS amount_usd
+            FROM lines l JOIN names n USING (submodule_code, name_key) WHERE n.rank <= %(limit)s
+            GROUP BY 1, 2, 3, 4 ORDER BY 1, 2, 4
             """
-        ).format(_month_range("v", f), _submodule("v")),
-        _params(f),
+        ).format(_LINES_WHERE.format(_month_range("v", f), _submodule("v"))),
+        _params(f) | {"limit": limit},
     )
 
 

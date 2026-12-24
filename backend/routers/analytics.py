@@ -16,8 +16,9 @@ from backend.schemas.analytics import (
     Distributions,
     Funnel,
     GroupSearchQuery,
+    Hierarchy,
     Kpis,
-    MonthCategoryCell,
+    MonthNameCell,
     PortBreakdownQuery,
     PriceAnalysis,
     PriceGroup,
@@ -28,7 +29,6 @@ from backend.schemas.analytics import (
     Slice,
     StackCell,
     Timeline,
-    TreeNode,
     TrendPoint,
 )
 from backend.services import analytics_service as service
@@ -89,7 +89,7 @@ async def analytics_broker_matrix(f: Filters) -> BrokerMatrix:
 
 
 @router.get("/hierarchy")
-async def analytics_hierarchy(f: Filters) -> list[TreeNode]:
+async def analytics_hierarchy(f: Filters) -> Hierarchy:
     return await service.hierarchy(f)
 
 
@@ -98,9 +98,9 @@ async def analytics_trends(f: Filters) -> list[TrendPoint]:
     return await service.trends(f)
 
 
-@router.get("/month-category")
-async def analytics_month_category(f: Filters) -> list[MonthCategoryCell]:
-    return await service.month_category(f)
+@router.get("/month-names")
+async def analytics_month_names(f: Filters) -> list[MonthNameCell]:
+    return await service.month_names(f)
 
 
 @router.get("/day-hour")

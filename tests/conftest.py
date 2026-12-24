@@ -196,9 +196,11 @@ def _app_client(database: str) -> Iterator[TestClient]:
 
 @pytest.fixture
 def client(_app_client: TestClient) -> Iterator[TestClient]:
+    from backend.core.cache import forget_all
     from backend.core.rate_limit import limiter
 
     limiter.reset()
+    forget_all()
     _app_client.cookies.clear()
     yield _app_client
 

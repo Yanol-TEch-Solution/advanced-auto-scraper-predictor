@@ -264,10 +264,18 @@ export interface TrendPoint {
   permits: number;
 }
 
-export interface MonthCategoryCell {
+export interface MonthNameCell {
   month: string;
-  category: string;
+  submodule: string;
+  key: string;
+  name: string;
   amountUsd: number;
+}
+
+export interface Hierarchy {
+  tree: TreeNode[];
+  /** How much of each submodule the names in the tree stand for. */
+  coverage: { submodule: string; names: number; namesShown: number; amountUsd: number; shownUsd: number }[];
 }
 
 export interface DayHourCell {
@@ -430,4 +438,91 @@ export interface EntityProfile {
   trend: MonthValue[];
   partners: { kind: EntityKind; rows: PartnerRow[] }[];
   prices: PriceComparison[];
+}
+
+// Medicines and medical devices by name
+
+export type NameKind = "generic" | "brand";
+
+export interface NamePage {
+  rows: {
+    key: string;
+    name: string;
+    amountUsd: number;
+    permits: number;
+    lineItems: number;
+    related: number;
+    lastMonth: string | null;
+  }[];
+  total: number;
+  totalPages: number;
+}
+
+export interface SelectedName {
+  kind: NameKind;
+  key: string;
+  name: string;
+}
+
+export interface CatalogRank {
+  key: string;
+  name: string;
+  amountUsd: number;
+  permits: number;
+}
+
+export interface CatalogReport {
+  selected: SelectedName[];
+  totals: {
+    amountUsd: number;
+    permits: number;
+    lineItems: number;
+    otherCurrencyLines: number;
+    names: number;
+    brands: number;
+    agents: number;
+    suppliers: number;
+    manufacturers: number;
+    countries: number;
+    firstMonth: string | null;
+    lastMonth: string | null;
+  };
+  trend: { month: string; series: string; amountUsd: number; permits: number }[];
+  names: CatalogRank[];
+  brands: CatalogRank[];
+  forms: CatalogRank[];
+  agents: CatalogRank[];
+  suppliers: CatalogRank[];
+  manufacturers: CatalogRank[];
+  countries: CatalogRank[];
+  ports: CatalogRank[];
+  prices: {
+    productId: number;
+    brand: string | null;
+    name: string | null;
+    dosageForm: string | null;
+    strength: string | null;
+    dosageUnit: string | null;
+    packSize: number;
+    packUnit: string;
+    prices: number;
+    low: number;
+    median: number;
+    high: number;
+    last: number;
+    lastMonth: string | null;
+  }[];
+  permits: {
+    permitId: number;
+    importPermitNumber: string | null;
+    decidedAt: string | null;
+    agent: string | null;
+    supplier: string | null;
+    manufacturer: string | null;
+    brand: string | null;
+    name: string | null;
+    quantity: number | null;
+    unitPrice: number | null;
+    currency: string | null;
+  }[];
 }

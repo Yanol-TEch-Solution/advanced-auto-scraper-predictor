@@ -5,7 +5,7 @@ import {
   DayHourHeatmap,
   GanttChart,
   HierarchyChart,
-  MonthCategoryHeatmap,
+  MonthNameHeatmap,
   TrendChart,
 } from "@/components/charts/trends";
 import { Failure } from "@/components/Failure";
@@ -23,9 +23,9 @@ async function TrendsCharts({ query }: { query: AnalyticsFilters }) {
   const { data } = result;
   return (
     <div className="space-y-6">
-      <HierarchyChart tree={data.hierarchy} />
+      <HierarchyChart hierarchy={data.hierarchy} />
       <TrendChart points={data.trends} />
-      <MonthCategoryHeatmap cells={data.monthCategory} />
+      <MonthNameHeatmap cells={data.monthNames} />
       <div className="grid items-start gap-6 xl:grid-cols-2">
         <DayHourHeatmap cells={data.dayHour} />
         <GanttChart timeline={data.timeline} />

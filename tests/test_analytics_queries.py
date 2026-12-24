@@ -181,8 +181,33 @@ def test_coverage_lists_every_permit_in_its_own_currency(api: Callable[..., Any]
     assert api(f"{ANALYTICS}/coverage", submodule="MD") == {"allPermits": 6, "currencies": currencies[1:]}
 
 
-def test_categories_are_labelled_from_the_data(db: psycopg.Connection) -> None:
-    assert one(db, "SELECT DISTINCT product_category FROM normalized_products") == ("Category 1 (e.g. AMOXICILLIN)",)
+CATALOG = "/api/v1/catalog"
+
+
+def test_names_are_listed_as_recorded(api: Callable[..., Any]) -> None:
+    names = api(f"{CATALOG}/names", submodule="MDCN")
+    assert [(n["name"], n["amountUsd"], n["permits"], n["related"]) for n in names["rows"]] == [
+        ("AMOXICILLIN", 6100, 5, 1),
+        ("INSULIN", 5000, 1, 1),
+    ]
+    found = api(f"{CATALOG}/names", submodule="MDCN", kind="brand", q="insul")
+    assert [n["name"] for n in found["rows"]] == ["INSUGEN"]  # a brand is found by its generic name
+    assert api(f"{CATALOG}/names", submodule="MDCN", q="nothing like it")["total"] == 0
+
+
+def test_report_covers_only_the_selected_names(api: Callable[..., Any]) -> None:
+    everything = api(f"{CATALOG}/report", submodule="MDCN")
+    assert everything["totals"]["amountUsd"] == TOTAL and everything["selected"] == []
+    insulin = api(f"{CATALOG}/report", submodule="MDCN", generic="INSULIN")
+    assert (insulin["totals"]["amountUsd"], insulin["totals"]["permits"], insulin["totals"]["agents"]) == (5000, 1, 1)
+    assert [b["name"] for b in insulin["brands"]] == ["INSUGEN"]
+    assert [p["permitId"] for p in insulin["permits"]] == [5]
+    both = api(f"{CATALOG}/report", submodule="MDCN", generic=["INSULIN"], brand=["AMOXIL"])
+    assert {t["series"] for t in both["trend"]} == {"INSULIN", "AMOXIL"}
+    assert both["totals"]["amountUsd"] == TOTAL
+    # The device permit is priced in dirhams: it counts, but adds nothing to the USD value.
+    device = api(f"{CATALOG}/report", submodule="MD")["totals"]
+    assert (device["amountUsd"], device["permits"], device["otherCurrencyLines"]) == (0, 1, 1)
 
 
 def test_rankings(api: Callable[..., Any]) -> None:
@@ -217,14 +242,21 @@ def test_geography(api: Callable[..., Any]) -> None:
 
 
 def test_hierarchy_totals_add_up(api: Callable[..., Any]) -> None:
-    tree = api(f"{ANALYTICS}/hierarchy")
+    body = api(f"{ANALYTICS}/hierarchy")
+    tree = body["tree"]
     assert sum(node["value"] for node in tree) == pytest.approx(TOTAL, abs=0.01)
+    assert [(c["submodule"], c["names"], c["namesShown"]) for c in body["coverage"]] == [
+        ("Medical Devices", 1, 0),
+        ("Medicines", 2, 2),
+    ]
     medicines = next(node for node in tree if node["name"] == "Medicines")
     assert sum(c["value"] for c in medicines["children"]) == pytest.approx(medicines["value"])
 
 
 def test_heatmaps_and_timeline(api: Callable[..., Any]) -> None:
-    assert {c["month"] for c in api(f"{ANALYTICS}/month-category")} == {"2025-03-01", "2025-04-01"}
+    cells = api(f"{ANALYTICS}/month-names")
+    assert {c["month"] for c in cells} == {"2025-03-01", "2025-04-01"}
+    assert {c["name"] for c in cells} == {"AMOXICILLIN", "INSULIN"}
     hours = api(f"{ANALYTICS}/day-hour")
     assert {c["hour"] for c in hours} == {9}  # 06:00 UTC is 09:00 in Addis Ababa
     assert sum(c["permits"] for c in hours) == 6

@@ -144,6 +144,21 @@ class TreeNode(Dto):
     children: list["TreeNode"] = []
 
 
+class NameCoverage(Dto):
+    """How much of a submodule the names in the tree stand for."""
+
+    submodule: str
+    names: int
+    names_shown: int
+    amount_usd: float
+    shown_usd: float
+
+
+class Hierarchy(Dto):
+    tree: list[TreeNode]
+    coverage: list[NameCoverage]
+
+
 class TrendPoint(Dto):
     month: date
     series: str
@@ -151,9 +166,11 @@ class TrendPoint(Dto):
     permits: int
 
 
-class MonthCategoryCell(Dto):
+class MonthNameCell(Dto):
     month: date
-    category: str
+    submodule: str
+    key: str
+    name: str
     amount_usd: float
 
 

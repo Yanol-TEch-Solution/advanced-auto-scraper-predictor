@@ -11,8 +11,9 @@ import type {
   DayHourCell,
   Distributions,
   Funnel,
+  Hierarchy,
   Kpis,
-  MonthCategoryCell,
+  MonthNameCell,
   PriceAnalysis,
   PriceGroup,
   RankedEntity,
@@ -20,7 +21,6 @@ import type {
   Slice,
   StackCell,
   Timeline,
-  TreeNode,
   TrendPoint,
 } from "@/lib/types";
 import {
@@ -106,9 +106,9 @@ export async function getTradeFlowAction(filters: AnalyticsFilters): Promise<Act
 }
 
 export interface TrendsData {
-  hierarchy: TreeNode[];
+  hierarchy: Hierarchy;
   trends: TrendPoint[];
-  monthCategory: MonthCategoryCell[];
+  monthNames: MonthNameCell[];
   dayHour: DayHourCell[];
   timeline: Timeline;
 }
@@ -116,9 +116,9 @@ export interface TrendsData {
 export async function getTrendsAction(filters: AnalyticsFilters): Promise<ActionResult<TrendsData>> {
   return validated(analyticsFiltersSchema, filters, (query) =>
     loadAll({
-      hierarchy: backendJson<TreeNode[]>("/analytics/hierarchy", { query }),
+      hierarchy: backendJson<Hierarchy>("/analytics/hierarchy", { query }),
       trends: backendJson<TrendPoint[]>("/analytics/trends", { query }),
-      monthCategory: backendJson<MonthCategoryCell[]>("/analytics/month-category", { query }),
+      monthNames: backendJson<MonthNameCell[]>("/analytics/month-names", { query }),
       dayHour: backendJson<DayHourCell[]>("/analytics/day-hour", { query }),
       timeline: backendJson<Timeline>("/analytics/timeline", { query }),
     })

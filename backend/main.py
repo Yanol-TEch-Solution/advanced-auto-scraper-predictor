@@ -18,7 +18,7 @@ from backend.core.audit import AuditMiddleware, flush_audit
 from backend.core.config import settings
 from backend.core.exceptions import install_exception_handlers
 from backend.db.pool import pool
-from backend.routers import admin, analytics, auth, entities, health, permits, visits
+from backend.routers import admin, analytics, auth, catalog, entities, health, permits, visits
 
 
 @asynccontextmanager
@@ -45,5 +45,5 @@ app.add_middleware(
 )
 install_exception_handlers(app)
 
-for module in (health, auth, permits, analytics, entities, admin, visits):
+for module in (health, auth, permits, analytics, catalog, entities, admin, visits):
     app.include_router(module.router)

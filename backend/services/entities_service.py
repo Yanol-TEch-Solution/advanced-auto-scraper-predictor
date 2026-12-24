@@ -48,10 +48,8 @@ def _comparison(row: Row) -> PriceComparison:
 
 def _product_header(row: Row) -> dict[str, Any]:
     facts = {
-        "INN": row["inn_name"],
+        "Generic name": row["generic_name"],
         "Status": row["product_status"],
-        "Category": row["product_category"],
-        "Pharmacological class": row["pharmacological_class"],
         "Dosage form": row["dosage_form"],
         "Strength": row["dosage_strength_raw"],
         "HS code": row["hs_code"],

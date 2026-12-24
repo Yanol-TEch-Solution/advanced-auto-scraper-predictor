@@ -90,7 +90,7 @@ async def partners(kind: EntityKind, entity_id: int, partner: EntityKind) -> lis
     if partner == "products":
         lookup = SQL(
             """SELECT product_id AS id, COALESCE(brand_name, generic_name, product_id::text) AS name,
-                      product_category AS country FROM normalized_products"""
+                      NULL::text AS country FROM normalized_products"""
         )
     else:
         lookup = SQL("SELECT id, canonical_name AS name, country_name AS country FROM canonical_entities")

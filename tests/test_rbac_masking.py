@@ -15,6 +15,8 @@ READ_ACCESS = {
     "/api/v1/permits/overview": ROLES,
     "/api/v1/permits/1": ROLES,
     "/api/v1/analytics/kpis": ROLES,
+    "/api/v1/catalog/names?submodule=MD": ROLES,
+    "/api/v1/catalog/report?submodule=MDCN": ROLES,
     "/api/v1/permits/export": (ANALYST, SCIENTIST, ADMIN),
     "/api/v1/entities/products/300": (ANALYST, SCIENTIST, ADMIN),
     "/api/v1/admin/users": (SCIENTIST, ADMIN),

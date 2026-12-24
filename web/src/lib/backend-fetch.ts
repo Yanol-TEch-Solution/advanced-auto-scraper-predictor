@@ -8,7 +8,8 @@ import { parseSetCookies } from "@/lib/session-cookies";
 const BASE_URL = process.env.BACKEND_API_URL ?? "http://127.0.0.1:8000";
 const TIMEOUT_MS = 30_000;
 
-export type Query = Record<string, string | number | boolean | null | undefined>;
+/** An array becomes a repeated parameter. */
+export type Query = Record<string, string | number | boolean | string[] | null | undefined>;
 
 export interface BackendRequest {
   method?: "GET" | "POST" | "PATCH";
@@ -24,7 +25,8 @@ async function buildRequest(
 ): Promise<Request> {
   const url = new URL(`/api/v1${path}`, BASE_URL);
   for (const [key, value] of Object.entries(query)) {
-    if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, String(value));
+    if (Array.isArray(value)) value.forEach((item) => url.searchParams.append(key, item));
+    else if (value !== undefined && value !== null && value !== "") url.searchParams.set(key, String(value));
   }
   const [cookieStore, incoming] = await Promise.all([cookies(), headers()]);
   const outgoing = new Headers({ cookie: cookieStore.toString() });

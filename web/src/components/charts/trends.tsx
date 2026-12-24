@@ -1,7 +1,9 @@
 "use client";
 
 import type { CustomSeriesRenderItem, EChartsOption } from "echarts";
-import { useMemo, useState } from "react";
+import Link from "next/link";
+import { useRouter, useSearchParams } from "next/navigation";
+import { useMemo, useState, type ReactNode } from "react";
 import { ChartCard, type ChartTable } from "@/components/charts/ChartCard";
 import { EChart } from "@/components/charts/EChart";
 import {
@@ -23,10 +25,11 @@ import {
   valueAxis,
 } from "@/components/charts/style";
 import { Segmented } from "@/components/Segmented";
-import { fmtCompactUsd, fmtCount, fmtDate, fmtDateTime, fmtHours, fmtMonth, fmtUsd } from "@/lib/format";
-import type { DayHourCell, MonthCategoryCell, Timeline, TreeNode, TrendPoint } from "@/lib/types";
+import { fmtCompactUsd, fmtCount, fmtDate, fmtDateTime, fmtHours, fmtMonth, fmtPercent, fmtUsd } from "@/lib/format";
+import type { DayHourCell, Hierarchy, MonthNameCell, Timeline, TreeNode, TrendPoint } from "@/lib/types";
 
-const LEVELS = ["Submodule", "Category", "Pharmacological class", "INN / generic"];
+const LEVELS = ["Submodule", "Generic name", "Brand"];
+const PAGES: Record<string, string> = { Medicines: "/medicines", "Medical Devices": "/medical-devices" };
 
 function flatten(nodes: TreeNode[], path: string[] = []): ChartTable["rows"] {
   return nodes.flatMap((node) => {
@@ -46,7 +49,8 @@ function withLabelColor(node: TreeNode, color: string): object {
   };
 }
 
-export function HierarchyChart({ tree }: { tree: TreeNode[] }) {
+export function HierarchyChart({ hierarchy }: { hierarchy: Hierarchy }) {
+  const { tree, coverage } = hierarchy;
   const [form, setForm] = useState<"treemap" | "sunburst">("treemap");
   const option = useMemo<EChartsOption>(() => {
     const data = tree.map((node) => ({
@@ -111,7 +115,24 @@ export function HierarchyChart({ tree }: { tree: TreeNode[] }) {
   return (
     <ChartCard
       title="What Is Imported"
-      description={`${LEVELS.join(" › ")}. Click a block to go deeper; click the ${form === "treemap" ? "path below" : "centre"} to go back.`}
+      description={
+        <>
+          {LEVELS.join(" › ")}, with the names exactly as recorded on the permits. Click a name to see its brands; click
+          the {form === "treemap" ? "path below" : "centre"} to go back.{" "}
+          {coverage
+            .filter((part) => part.namesShown > 0)
+            .map((part) => (
+              <span key={part.submodule}>
+                {part.submodule}: the {fmtCount(part.namesShown)} largest of {fmtCount(part.names)} names,{" "}
+                {fmtPercent((100 * part.shownUsd) / Math.max(1, part.amountUsd))} of the value (
+                <Link href={PAGES[part.submodule] ?? "/"} className="font-bold underline underline-offset-2">
+                  see all
+                </Link>
+                ).{" "}
+              </span>
+            ))}
+        </>
+      }
       controls={
         <Segmented
           label="Chart type"
@@ -185,24 +206,59 @@ export function TrendChart({ points }: { points: TrendPoint[] }) {
   );
 }
 
-export function MonthCategoryHeatmap({ cells }: { cells: MonthCategoryCell[] }) {
+/** The largest names of one submodule at a time, with a switch when both have data. */
+export function MonthNameHeatmap({ cells }: { cells: MonthNameCell[] }) {
+  const available = Object.keys(PAGES).filter((name) => cells.some((cell) => cell.submodule === name));
+  const [choice, setChoice] = useState("Medicines");
+  const submodule = available.includes(choice) ? choice : (available[0] ?? "Medicines");
+  return (
+    <NameHeatmap
+      cells={cells}
+      submodule={submodule}
+      controls={
+        available.length > 1 && (
+          <Segmented
+            label="Type"
+            value={submodule}
+            options={Object.fromEntries(available.map((name) => [name, name]))}
+            onChange={setChoice}
+          />
+        )
+      }
+    />
+  );
+}
+
+function NameHeatmap({
+  cells,
+  submodule,
+  controls,
+}: {
+  cells: MonthNameCell[];
+  submodule: string;
+  controls: ReactNode;
+}) {
+  const router = useRouter();
+  const searchParams = useSearchParams();
+  const shown = useMemo(
+    () => cells.filter((cell) => cell.submodule === submodule && cell.amountUsd > 0),
+    [cells, submodule]
+  );
   const option = useMemo<EChartsOption>(() => {
-    const shown = cells.filter((cell) => cell.amountUsd > 0);
     const months = monthRange(shown.map((cell) => cell.month));
     const totals = new Map<string, number>();
-    for (const cell of shown) totals.set(cell.category, (totals.get(cell.category) ?? 0) + cell.amountUsd);
-    const categories = [...totals.keys()].sort((a, b) => (totals.get(b) ?? 0) - (totals.get(a) ?? 0));
+    for (const cell of shown) totals.set(cell.name, (totals.get(cell.name) ?? 0) + cell.amountUsd);
+    const names = [...totals.keys()].sort((a, b) => (totals.get(b) ?? 0) - (totals.get(a) ?? 0));
     const monthIndex = new Map(months.map((month, index) => [month, index]));
-    const categoryIndex = new Map(categories.map((category, index) => [category, index]));
-    const logs = shown.map((cell) => Math.log10(cell.amountUsd));
+    const nameIndex = new Map(names.map((name, index) => [name, index]));
     return {
-      grid: { left: 300, right: 8, top: 4, bottom: 76 },
+      grid: { left: 420, right: 8, top: 4, bottom: 76 },
       tooltip: {
         ...TOOLTIP,
         trigger: "item",
         formatter: (item) => {
           const cell = shown[(item as { dataIndex: number }).dataIndex];
-          return tip(cell.category, [[fmtMonth(cell.month), fmtUsd(cell.amountUsd)]]);
+          return tip(cell.name, [[fmtMonth(cell.month), fmtUsd(cell.amountUsd)]]);
         },
       },
       visualMap: logUsdScale(shown.map((cell) => cell.amountUsd), fmtCompactUsd),
@@ -210,32 +266,38 @@ export function MonthCategoryHeatmap({ cells }: { cells: MonthCategoryCell[] }) 
       yAxis: {
         ...CATEGORY_AXIS,
         inverse: true,
-        data: categories,
-        axisLabel: { color: MUTED, ...CHART_TEXT, width: 286, overflow: "truncate", interval: 0 },
+        data: names,
+        axisLabel: { color: INK, ...CHART_TEXT, width: 406, overflow: "truncate", interval: 0 },
       },
       series: [
         {
           type: "heatmap",
           itemStyle: { borderColor: SURFACE, borderWidth: 1 },
-          data: shown.map((cell, index) => [
+          data: shown.map((cell) => [
             monthIndex.get(cell.month) ?? 0,
-            categoryIndex.get(cell.category) ?? 0,
-            logs[index],
+            nameIndex.get(cell.name) ?? 0,
+            Math.log10(cell.amountUsd),
           ]),
         },
       ],
     };
-  }, [cells]);
+  }, [shown]);
+  const openReport = ({ dataIndex }: { dataIndex: number }) => {
+    const params = new URLSearchParams([...searchParams].filter(([key]) => ["from", "to", "country"].includes(key)));
+    params.set("generic", shown[dataIndex].key);
+    router.push(`${PAGES[submodule]}?${params}`);
+  };
   return (
     <ChartCard
-      title="Value by Month and Category"
-      description="Darker is more USD value, on a logarithmic scale. White means no USD value."
+      title={`Value by Month: the 25 Largest ${submodule}`}
+      description="Generic names exactly as recorded on the permits. Darker is more USD value, on a logarithmic scale. White means no USD value. Click a square to open the report of that name."
+      controls={controls}
       table={{
-        columns: ["Month", "Category", "Value"],
-        rows: cells.map((c) => [fmtMonth(c.month), c.category, fmtUsd(c.amountUsd)]),
+        columns: ["Month", "Generic name", "Value"],
+        rows: shown.map((c) => [fmtMonth(c.month), c.name, fmtUsd(c.amountUsd)]),
       }}
     >
-      <EChart option={option} height={500} label="USD value by month and product category" />
+      <EChart option={option} height={760} label={`USD value by month and name of ${submodule}`} onSelect={openReport} />
     </ChartCard>
   );
 }
