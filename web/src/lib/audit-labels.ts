@@ -31,6 +31,7 @@ export function actionLabel(action: string): string {
 
 /** Says where an address belongs. A computer that opens the site on itself has no other address. */
 export function addressKind(ip: string): string {
+  if (ip === process.env.DOCKER_GATEWAY_IP) return "Real address hidden by Docker Desktop";
   if (ip === "::1" || ip.startsWith("127.")) return "The server's own computer";
   if (/^(10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.|169\.254\.|f[cd][0-9a-f]{2}:|fe80:)/i.test(ip)) return "Local network";
   return "Internet";

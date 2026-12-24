@@ -1,0 +1,10 @@
+# Only the Python code goes into the image: no secrets, no data, no website.
+*
+!backend
+!config
+!etl
+!scraper
+!scripts
+!pyproject.toml
+!constraints.txt
+**/__pycache__
