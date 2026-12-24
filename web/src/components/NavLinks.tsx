@@ -5,7 +5,7 @@ import { usePathname, useSearchParams } from "next/navigation";
 import { buttonVariants } from "@/components/ui/button";
 
 /** The pages that share the same filters. */
-const isAnalytics = (path: string) => /^\/(analytics|globe|tradeflow)(\/|$)/.test(path);
+const isAnalytics = (path: string) => /^\/(analytics|globe|tradeflow|medicines|medical-devices)(\/|$)/.test(path);
 const SHARED_FILTERS = ["from", "to", "submodule", "country"];
 
 export function NavLinks({ links }: { links: { href: string; label: string }[] }) {

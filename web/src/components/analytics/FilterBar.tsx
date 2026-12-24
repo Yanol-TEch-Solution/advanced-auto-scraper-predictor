@@ -12,7 +12,7 @@ import type { AnalyticsFilters } from "@/lib/validators/analytics";
 const REGION_NAMES = new Intl.DisplayNames("en", { type: "region" });
 
 /** One row of filters. They live in the URL, so a view can be bookmarked and shared. */
-export function FilterBar({ filters }: { filters: AnalyticsFilters }) {
+export function FilterBar({ filters, hasFixedType }: { filters: AnalyticsFilters; hasFixedType: boolean }) {
   const router = useRouter();
   const pathname = usePathname();
   const searchParams = useSearchParams();
@@ -54,12 +54,14 @@ export function FilterBar({ filters }: { filters: AnalyticsFilters }) {
           className="w-40 bg-background"
         />
       </div>
-      <Segmented
-        label="Submodule"
-        value={filters.submodule as "" | "MDCN" | "MD"}
-        options={{ "": "All types", MDCN: "Medicines", MD: "Medical devices" }}
-        onChange={(submodule) => apply({ submodule: submodule || null })}
-      />
+      {!hasFixedType && (
+        <Segmented
+          label="Submodule"
+          value={filters.submodule as "" | "MDCN" | "MD"}
+          options={{ "": "All types", MDCN: "Medicines", MD: "Medical devices" }}
+          onChange={(submodule) => apply({ submodule: submodule || null })}
+        />
+      )}
       {filters.country && (
         <Button type="button" variant="secondary" onClick={() => apply({ country: null })}>
           Made in {REGION_NAMES.of(filters.country)} <X aria-label="Clear country" />

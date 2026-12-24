@@ -1,6 +1,8 @@
 const PAGES: Record<string, string> = {
   "/": "Permits",
   "/login": "Sign in",
+  "/medicines": "Medicines",
+  "/medical-devices": "Medical Devices",
   "/globe": "Globe",
   "/tradeflow": "Trade Flow",
   "/analytics/overview": "Overview & Rankings",

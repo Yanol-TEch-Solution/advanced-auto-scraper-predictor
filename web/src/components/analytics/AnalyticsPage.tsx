@@ -32,11 +32,14 @@ export function AnalyticsPage({
   title,
   filters,
   isWide = false,
+  hasFixedType = false,
   children,
 }: {
   title: string;
   filters: AnalyticsFilters;
   isWide?: boolean;
+  /** The page is about medicines or devices only, so the type cannot be changed. */
+  hasFixedType?: boolean;
   children: ReactNode;
 }) {
   const note = (
@@ -51,7 +54,7 @@ export function AnalyticsPage({
       <div data-wide className="space-y-4">
         <div className="flex flex-wrap items-end justify-between gap-x-8 gap-y-3">
           {heading}
-          <FilterBar filters={filters} />
+          <FilterBar filters={filters} hasFixedType={hasFixedType} />
         </div>
         {chart}
         {note}
@@ -62,7 +65,7 @@ export function AnalyticsPage({
     <div className="space-y-6">
       {heading}
       <div className="space-y-3">
-        <FilterBar filters={filters} />
+        <FilterBar filters={filters} hasFixedType={hasFixedType} />
         {note}
       </div>
       {chart}

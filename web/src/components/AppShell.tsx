@@ -11,6 +11,8 @@ import { hasRole, type User } from "@/lib/types";
 export function AppShell({ user, children }: { user: User; children: ReactNode }) {
   const links = [
     { href: "/", label: "Permits" },
+    { href: "/medicines", label: "Medicines" },
+    { href: "/medical-devices", label: "Medical Devices" },
     { href: "/analytics/overview", label: "Overview & Rankings" },
     { href: "/analytics/geography", label: "Geography & Flows" },
     { href: "/globe", label: "Globe" },
