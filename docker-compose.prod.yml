@@ -54,7 +54,9 @@ services:
       - efda_runtime:/app/runtime
       - efda_data:/app/data
     networks:
-      - efda-internal
+      efda-internal:
+        aliases:
+          - efda-api
     depends_on:
       postgres:
         condition: service_healthy
@@ -74,7 +76,7 @@ services:
     expose:
       - "3000"
     environment:
-      BACKEND_API_URL: http://backend:8000
+      BACKEND_API_URL: http://efda-api:8000
       NODE_ENV: production
     networks:
       efda-internal:
