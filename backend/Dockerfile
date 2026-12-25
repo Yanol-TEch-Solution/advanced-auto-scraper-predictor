@@ -11,6 +11,8 @@ RUN python -c "import tomllib; print(*tomllib.load(open('pyproject.toml', 'rb'))
     && useradd --create-home app
 
 COPY . .
+RUN mkdir -p /app/data/pdfs /app/data/exports /app/data/backups /app/runtime \
+    && chown -R app:app /app/data /app/runtime
 USER app
 
 EXPOSE 8000

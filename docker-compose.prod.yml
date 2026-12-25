@@ -1,0 +1,143 @@
+services:
+  postgres:
+    image: postgres:16-alpine
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-efda_user}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}
+      POSTGRES_DB: ${POSTGRES_DB:-efda_scraper}
+    volumes:
+      - efda_pgdata:/var/lib/postgresql/data
+      - ./migrations:/docker-entrypoint-initdb.d:ro
+    networks:
+      - efda-internal
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U \"$$POSTGRES_USER\" -d \"$$POSTGRES_DB\""]
+      interval: 10s
+      timeout: 5s
+      retries: 10
+      start_period: 20s
+
+  backend:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    mem_limit: 512m
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-efda_user}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-efda_scraper}
+      JWT_SECRET: ${JWT_SECRET:?Set JWT_SECRET}
+      COOKIE_SECURE: "true"
+      DEV_MFA_CODE: ""
+      TRUSTED_PROXIES: '["10.57.0.10"]'
+      TOKEN_STATE_PATH: runtime/token_state.json
+      PDF_STORAGE_DIR: data/pdfs
+      EXPORT_DIR: data/exports
+      API_BASE_URL: ${API_BASE_URL:-https://api.eris.efda.gov.et}
+      AUTH_TOKEN_URL: ${AUTH_TOKEN_URL:-https://id.eris.efda.gov.et/connect/token}
+      PORTAL_ORIGIN: ${PORTAL_ORIGIN:-https://portal.eris.efda.gov.et}
+      OAUTH_CLIENT_ID: ${OAUTH_CLIENT_ID:-eris-portal-spa}
+      TARGET_USERNAME: ${TARGET_USERNAME:-}
+      TARGET_PASSWORD: ${TARGET_PASSWORD:-}
+      LIST_USER_ID: ${LIST_USER_ID:-32000}
+      LIST_PAGE_SIZE: ${LIST_PAGE_SIZE:-100}
+      DETAIL_CONCURRENCY: ${DETAIL_CONCURRENCY:-4}
+      DETAIL_MIN_DELAY_SEC: ${DETAIL_MIN_DELAY_SEC:-0.7}
+      DETAIL_MAX_DELAY_SEC: ${DETAIL_MAX_DELAY_SEC:-1.4}
+      ENABLE_PDF_DOWNLOAD: ${ENABLE_PDF_DOWNLOAD:-true}
+      PDF_CONCURRENCY: ${PDF_CONCURRENCY:-3}
+      PDF_MIN_DELAY_SEC: ${PDF_MIN_DELAY_SEC:-1.0}
+      PDF_MAX_DELAY_SEC: ${PDF_MAX_DELAY_SEC:-2.0}
+      MAX_ATTEMPTS: ${MAX_ATTEMPTS:-4}
+    volumes:
+      - efda_runtime:/app/runtime
+      - efda_data:/app/data
+    networks:
+      - efda-internal
+    depends_on:
+      postgres:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  web:
+    build:
+      context: ./web
+      dockerfile: Dockerfile
+    restart: unless-stopped
+    mem_limit: 384m
+    expose:
+      - "3000"
+    environment:
+      BACKEND_API_URL: http://backend:8000
+      NODE_ENV: production
+    networks:
+      efda-internal:
+        ipv4_address: 10.57.0.10
+      dokploy-network: {}
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/login"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  jobs:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    profiles: ["jobs"]
+    mem_limit: 512m
+    entrypoint: ["python", "-m"]
+    environment:
+      DATABASE_URL: postgresql://${POSTGRES_USER:-efda_user}:${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD}@postgres:5432/${POSTGRES_DB:-efda_scraper}
+      TOKEN_STATE_PATH: runtime/token_state.json
+      PDF_STORAGE_DIR: data/pdfs
+      EXPORT_DIR: data/exports
+      API_BASE_URL: ${API_BASE_URL:-https://api.eris.efda.gov.et}
+      AUTH_TOKEN_URL: ${AUTH_TOKEN_URL:-https://id.eris.efda.gov.et/connect/token}
+      PORTAL_ORIGIN: ${PORTAL_ORIGIN:-https://portal.eris.efda.gov.et}
+      OAUTH_CLIENT_ID: ${OAUTH_CLIENT_ID:-eris-portal-spa}
+      TARGET_USERNAME: ${TARGET_USERNAME:-}
+      TARGET_PASSWORD: ${TARGET_PASSWORD:-}
+      LIST_USER_ID: ${LIST_USER_ID:-32000}
+      LIST_PAGE_SIZE: ${LIST_PAGE_SIZE:-100}
+      DETAIL_CONCURRENCY: ${DETAIL_CONCURRENCY:-4}
+      DETAIL_MIN_DELAY_SEC: ${DETAIL_MIN_DELAY_SEC:-0.7}
+      DETAIL_MAX_DELAY_SEC: ${DETAIL_MAX_DELAY_SEC:-1.4}
+      ENABLE_PDF_DOWNLOAD: ${ENABLE_PDF_DOWNLOAD:-true}
+      PDF_CONCURRENCY: ${PDF_CONCURRENCY:-3}
+      PDF_MIN_DELAY_SEC: ${PDF_MIN_DELAY_SEC:-1.0}
+      PDF_MAX_DELAY_SEC: ${PDF_MAX_DELAY_SEC:-2.0}
+      MAX_ATTEMPTS: ${MAX_ATTEMPTS:-4}
+    volumes:
+      - efda_runtime:/app/runtime
+      - efda_data:/app/data
+    networks:
+      - efda-internal
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+networks:
+  efda-internal:
+    driver: bridge
+    ipam:
+      config:
+        - subnet: 10.57.0.0/24
+          gateway: 10.57.0.1
+  dokploy-network:
+    external: true
+
+volumes:
+  efda_pgdata:
+  efda_runtime:
+  efda_data:
