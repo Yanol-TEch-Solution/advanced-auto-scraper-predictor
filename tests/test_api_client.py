@@ -4,8 +4,8 @@ from pathlib import Path
 import httpx
 import respx
 
-from src.auth.session_manager import SessionManager, TokenState
-from src.transport.api_client import EfdaApiClient
+from scraper.auth.session_manager import SessionManager, TokenState
+from scraper.transport.api_client import EfdaApiClient
 
 
 @respx.mock

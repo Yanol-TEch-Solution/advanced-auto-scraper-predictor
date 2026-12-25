@@ -2,8 +2,8 @@ import argparse
 import asyncio
 import sys
 
-from src.storage.connection import pool
-from src.workers.pdf_worker import run_pdfs
+from scraper.storage.connection import pool
+from scraper.workers.pdf_worker import run_pdfs
 
 
 async def main() -> None:

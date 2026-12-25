@@ -5,7 +5,7 @@ import httpx
 import pytest
 import respx
 
-from src.auth.session_manager import AuthenticationError, SessionManager, TokenState
+from scraper.auth.session_manager import AuthenticationError, SessionManager, TokenState
 
 
 @respx.mock

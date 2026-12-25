@@ -5,8 +5,8 @@ from typing import Any
 from playwright.async_api import Response, async_playwright
 
 from config.settings import settings
-from src.auth.session_manager import SessionManager, TokenState
-from src.utils.logging import logger
+from scraper.auth.session_manager import SessionManager, TokenState
+from scraper.utils.logging import logger
 
 
 async def main() -> None:

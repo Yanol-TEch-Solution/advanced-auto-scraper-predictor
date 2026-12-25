@@ -1,8 +1,8 @@
 import pytest
 
-from src.extractors.detail_parser import validate_detail_payload
-from src.extractors.esw_url_builder import ESW_REPORT_BASE, build_esw_proforma_url
-from src.extractors.list_parser import parse_list_response
+from scraper.extractors.detail_parser import validate_detail_payload
+from scraper.extractors.esw_url_builder import ESW_REPORT_BASE, build_esw_proforma_url
+from scraper.extractors.list_parser import parse_list_response
 
 
 def test_parse_list_response_valid() -> None:

@@ -10,7 +10,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    DATABASE_URL: str = "postgresql://postgres:postgres@localhost:5432/efda_scraper"
+    DATABASE_URL: str = "postgresql://postgres:postgres@localhost:5433/efda_scraper"
     TOKEN_STATE_PATH: Path = Path("runtime/token_state.json")
 
     API_BASE_URL: str = "https://api.eris.efda.gov.et"

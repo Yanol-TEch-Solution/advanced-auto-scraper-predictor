@@ -1,8 +1,8 @@
 import asyncio
 import sys
 
-from src.storage.connection import pool
-from src.workers.reconciler import run_audit_and_export
+from scraper.storage.connection import pool
+from scraper.workers.reconciler import run_audit_and_export
 
 
 async def main() -> None:

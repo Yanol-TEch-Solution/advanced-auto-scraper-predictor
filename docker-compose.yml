@@ -1,3 +1,23 @@
+# Development:   docker compose up -d --build     database, Adminer and API
+#                cd web && npm run dev            website, outside Docker
+# Everything:    docker compose --profile web up -d --build
+#
+#   Website  http://localhost:3000
+#   API      http://localhost:8000/docs
+#   Adminer  http://localhost:8080
+name: efda-scrapper
+
+x-python: &python
+  image: efda-scrapper-backend
+  build:
+    context: .
+    dockerfile: backend/Dockerfile
+  env_file: .env
+  networks: [app]
+  depends_on:
+    postgres:
+      condition: service_healthy
+
 services:
   postgres:
     image: postgres:16-alpine
@@ -9,14 +29,93 @@ services:
       POSTGRES_DB: efda_scraper
     ports:
       - "5433:5432"
+    networks: [app]
     volumes:
       - pgdata:/var/lib/postgresql/data
+      # Runs only when the database is created for the first time.
       - ./migrations:/docker-entrypoint-initdb.d:ro
     healthcheck:
       test: ["CMD-SHELL", "pg_isready -U postgres -d efda_scraper"]
       interval: 5s
       timeout: 5s
       retries: 5
+
+  adminer:
+    image: adminer:latest
+    container_name: efda_adminer
+    restart: unless-stopped
+    environment:
+      ADMINER_DEFAULT_SERVER: postgres
+    ports:
+      - "8080:8080"
+    networks: [app]
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  backend:
+    <<: *python
+    container_name: efda_backend
+    restart: unless-stopped
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/efda_scraper
+      # Who may say which address a visitor has: the website, in its container (.10) or run with
+      # "npm run dev" on this computer, which reaches the API through Docker's gateway (.1).
+      TRUSTED_PROXIES: '["10.57.0.10", "10.57.0.1"]'
+    ports:
+      # Only this computer can reach the API. The gateway above is trusted because of that.
+      - "127.0.0.1:8000:8000"
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/v1/health', timeout=4)"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 30s
+
+  # Not started by "up": during development the website runs outside Docker.
+  web:
+    profiles: [web]
+    image: efda-scrapper-web
+    build: ./web
+    container_name: efda_web
+    restart: unless-stopped
+    environment:
+      BACKEND_API_URL: http://backend:8000
+      # Docker Desktop hides visitors' addresses behind this one. The audit log says so when it sees it.
+      DOCKER_GATEWAY_IP: 10.57.0.1
+    ports:
+      - "3000:3000"
+    networks:
+      app:
+        ipv4_address: 10.57.0.10
+    depends_on:
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1:3000/login"]
+      interval: 15s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  # Scraper and ETL jobs. Not started by "up"; run one with, for example:
+  #   docker compose run --rm jobs etl.normalize_permits
+  jobs:
+    <<: *python
+    profiles: [jobs]
+    entrypoint: ["python", "-m"]
+    environment:
+      DATABASE_URL: postgresql://postgres:postgres@postgres:5432/efda_scraper
+    volumes:
+      - ./runtime:/app/runtime
+      - ./data:/app/data
+
+networks:
+  app:
+    ipam:
+      config:
+        - subnet: 10.57.0.0/24
+          gateway: 10.57.0.1
 
 volumes:
   pgdata:
