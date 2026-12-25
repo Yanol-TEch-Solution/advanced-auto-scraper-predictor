@@ -72,6 +72,17 @@ A new file in `migrations/` is applied to an existing database by hand:
 docker exec -i efda_postgres psql -U postgres -d efda_scraper < migrations/<file>.sql
 ```
 
+## AI models
+
+They run on this computer and need the internet only once, to download them:
+
+1. Install Ollama from https://ollama.com/download. No account is needed.
+2. Set the Windows variable `OLLAMA_KEEP_ALIVE` to `2m`, so it frees its memory two minutes after the last question,
+   and restart Ollama.
+3. `pip install -e ".[ml]"` and `python -m scripts.download_ai_models`
+
+This gives `qwen3:4b` in Ollama (2.5 GB on disk, 3.2 GB of memory while in use) and the search model in `ml/models/`.
+
 ## Checks
 
 `ruff check .`, `mypy backend etl` and `pytest` (needs `pip install -e ".[dev]"` and the running database), and in
