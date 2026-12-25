@@ -27,6 +27,7 @@ dependencies = [
 [project.optional-dependencies]
 # Only scripts.run_auth_interactive needs it: that one opens a real browser window.
 browser = ["playwright>=1.48.0"]
+ml = ["fastembed>=0.4"]
 dev = [
     "mypy>=1.11.0",
     "pytest>=8.3.0",
@@ -37,7 +38,7 @@ dev = [
 
 [tool.setuptools.packages.find]
 where = ["."]
-include = ["config*", "scraper*", "scripts*", "etl*", "backend*"]
+include = ["config*", "scraper*", "scripts*", "etl*", "backend*", "ml*"]
 
 [tool.pytest.ini_options]
 asyncio_mode = "auto"
