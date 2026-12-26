@@ -1,177 +1,529 @@
-# PHASE B IMPLEMENTATION PLAN: INCREMENTAL SYNC, TABULAR ML & LOCAL AI
-## File: `phaseb(ml-ai-features).md` | Target Hardware: 16 GB RAM / 50–80 GB Free Storage
+# Phase B plan: machine learning, local AI and automatic updates
 
-> **STRICT DIRECTIVE TO CODING AGENT (ANTIGRAVITY):**
-> **THIS IS A TOP-PRIORITY PRODUCTION PROJECT. EXECUTE EVERY STEP EXACTLY AS INSTRUCTED.**
-> 1. **PREREQUISITE:** Phase A (`migrations/003_normalized_analytics.sql`, `migrations/004_auth_audit.sql`, `etl/`, `backend/`, and `web/` Server Actions + Route Groups) MUST be complete before executing Phase B.
-> 2. **HARDWARE ENVELOPE (16 GB RAM LAPTOP — MANDATORY):**
->    - **DO NOT** use heavy models (`BGE-M3` 2.2 GB, `DeBERTa-large`, or `7B/14B` LLMs).
->    - Use **LightGBM + Scikit-Learn (`IsolationForest`, `LogisticRegression`)** for tabular ML (`< 1.5 GB` peak RAM, CPU training).
->    - Use **`fastembed` (`BAAI/bge-small-en-v1.5`, 384-dim ONNX)** for embeddings (`~130 MB` model, `< 400 MB` RAM).
->    - Use **Ollama `qwen3:4b`** (Apache 2.0 license, `~2.5 GB` RAM) for local AI tasks.
->    - Set `OLLAMA_KEEP_ALIVE=2m`. **NEVER** run `ml/train_*.py`, `ml/score_all.py`, or `ml/build_embeddings.py` while Ollama has a model actively loaded in RAM.
-> 3. **ORIGINAL DATA UNTOUCHED:** `permits` remains append-only/read-only for analytics and ML. All predictions and vectors live exclusively in `ml_*` and `product_embeddings`.
-> 4. **ARCHITECTURE CONTINUITY (NO gRPC, NO GraphQL):**
->    - FastAPI (`backend/`) loads `.joblib` artifacts directly in memory and talks to Ollama over `http://127.0.0.1:11434`.
->    - Next.js (`web/`) uses **Modular Server Actions (`"use server"`) + Zod + Route Groups** for all ML/AI UI features.
->    - **ONLY ONE** new Next.js Route Handler is permitted: `src/app/api/ai/chat/route.ts` (strictly to proxy FastAPI's `text/event-stream` SSE response to the browser chat UI).
->    - **NO** direct PostgreSQL access from `web/`.
-> 5. **COMPLIANCE RULE:** `scripts/run_incremental_sync.py` MUST default to `--mode import-dir` (watching an authorized local drop folder of exported JSON/JSONL/CSV files). `--mode authorized-api` is ONLY for officially authorized/whitelisted endpoints.
+Version 2, 26 December 2026. It replaces the plan as first received (`git show b61ea95:docs/phase-b-plan.md`).
+Section 11 lists every change and the reason for it.
 
----
+Marks used in this file:
 
-## 1. Exact Repository Changes & New Files (Phase B)
+- ✅ done, or decided by the project owner
+- 🟡 proposed, waiting for the owner's OK (all of them are collected in section 10)
+- ⬜ still to do
+
+## 1. Goal
+
+Today the website shows what happened. Phase B adds:
+
+1. **What looks wrong:** prices that do not fit the product, split orders, invoices used twice.
+2. **What comes next:** demand for the next 3 to 6 months, importers who are due to reorder.
+3. **What to do about it:** other suppliers of the same product, products that are bought together.
+4. **Just ask:** a chatbot that answers from this database, without internet.
+
+The models only say "this looks unusual". They cannot prove fraud or a typing mistake. A person always decides.
+
+## 2. Rules
+
+1. **One milestone at a time.** After each milestone: stop, report what was done with test evidence, and wait for the
+   owner to verify it.
+2. **ML first, chatbot last.** The chatbot answers from the results of the models. ✅
+3. **The raw data is never changed.** `permits` and `permit_documents` are read-only. The only exception is the
+   update job of milestone 12, which adds new permits and never changes existing ones.
+4. **No fake scores.** Where the data cannot support a model, there is no model. A model is used only if it beats a
+   simple baseline (section 5.4). Otherwise the simple method is used, and the report says so.
+5. **Show before saving.** Changes to the database structure are shown as a diff first. Changes to normalized data are
+   shown as counts and examples first.
+6. **No invented names.** Categories and pharmacological classes exist only as ID numbers. A model may use the ID as
+   an input. The website and the chatbot never show it as if it were a name.
+7. **Personal data stays out of the models:** no phone numbers, emails, tax numbers, contact persons or free-text
+   remarks.
+8. **Hardware: 16 GB laptop, no usable graphics card.**
+   - LightGBM and scikit-learn on the processor. Python stays below 4 GB of memory.
+   - Search model `BAAI/bge-small-en-v1.5` (384 numbers per text) through `fastembed`.
+   - Chat model `qwen3:4b` through Ollama. No larger model.
+   - Never train, score or embed while Ollama has a model in memory (`ollama ps` must be empty).
+9. **Works without internet.** Models are downloaded once with `python -m scripts.download_ai_models`. At run time
+   the search model is opened with `local_files_only=True`.
+10. **Architecture stays the same.** No gRPC, no GraphQL. The website never talks to PostgreSQL directly. It uses
+    Server Actions with Zod. The only new route handler is `web/src/app/api/ai/chat/route.ts`, for streaming.
+11. **Permit updates use authorized sources only.** `scripts/run_incremental_sync.py` reads a local folder by default
+    (`--mode import-dir`). `--mode authorized-api` is only for officially approved endpoints.
+12. **Secrets are never committed:** `.env`, `runtime/`, `data/`, `*.dump`, `ml/models/`, `ml/artifacts/`.
+
+## 3. The data
+
+### 3.1 What there is (measured on 25 December 2026)
+
+| | |
+|---|---|
+| Permits | 30,654, September 2016 to December 2026 |
+| Permit lines | 187,544: 128,492 medical device lines, 59,052 medicine lines |
+| Products | 14,375 |
+| Lines with a USD price above zero | 178,597 |
+| Lines without a recognized pack size | 154,880 (126,246 device lines, 28,634 medicine lines) |
+
+A training row is a **permit line**, not a permit. A raw permit is a tree: permit → lines → product → manufacturer.
+The ETL (`etl/normalize_permits.py`) already flattens it into `normalized_permits`, `normalized_line_items`,
+`normalized_products` and `canonical_entities`.
+
+### 3.2 What the data cannot support
+
+| Fact | Effect |
+|---|---|
+| All 30,654 permits are "Approved" | No rejection risk model (#21). No approval rate in the supplier ranking (#29). ✅ |
+| The time from request to decision is typically a few seconds | No clearance time model (#20). ✅ |
+| No product has an ATC code | #27 predicts HS codes only. ✅ |
+| 12,568 of 14,375 products have the HS code as text; 131 have neither the code nor its internal ID | #27 learns from the text code, not from the internal ID. ✅ |
+| Only 1,885 permits have a freight cost, the last one from May 2021 | A freight model (#24) could say nothing about today. Drop it. 🟡 |
+| No exchange rates | Prices in other currencies are not used for training and get no price score. ✅ |
+
+### 3.3 Fields the models use
+
+**Already normalized:** product, brand, generic name, dosage form, strength, pack size, quantity, unit price,
+importer, supplier, manufacturer, countries, port, shipping, payment mode, medicine or device, dates.
+
+**To add** 🟡, taken from the raw record by the ETL into new columns (`migrations/009_ml_inputs.sql`):
+
+| Raw field | Where | Use |
+|---|---|---|
+| `indication` | product | text for search and HS codes |
+| `productCategoryID`, `pharmacologicalClassificationID`, `useCategoryID`, `ageGroupID`, `productTypeID` | product | ID numbers, as model inputs |
+| `manufacturer.isGMPInspected` | line | input for the price model |
+| `delivery` | permit | delivery terms, only if they turn out to be consistent |
+
+`shelfLife` and the registration dates are already stored.
+
+## 4. Status and milestones
+
+The numbers with # are the feature numbers of the original plan.
+
+| # | Milestone | Status |
+|---|---|---|
+| 1 | Safe database upgrade to the pgvector image | ✅ |
+| 2 | ML and AI tables, read-only AI login (`migrations/008_ml_and_ai.sql`) | ✅ |
+| 3 | Ollama, `qwen3:4b` and the search model, tested without internet | ✅ |
+| 4 | Better pack sizes (#26) and the extra fields of section 3.3 | ⬜ next |
+| 5 | Remaining duplicate company names (#25) | ⬜ |
+| 6 | Fair prices (#17), suspicious prices (#18), split orders and repeated invoices (#19) | ⬜ |
+| 7 | Demand forecast (#22) | ⬜ |
+| 8 | Reorder timing (#23) | ⬜ |
+| 9 | HS codes (#27) | ⬜ |
+| 10 | Supplier suggestions and products bought together (#29), smart search (#28) | ⬜ |
+| 11 | Score everything, watch the models (#32) | ⬜ |
+| 12 | Automatic updates with new permits | ⬜ |
+| 13 | API and website pages for the ML results | ⬜ |
+| 14 | Chatbot (#30) and briefing (#31) | ⬜ |
+| 15 | Final test with the Wi-Fi switched off | ⬜ |
+
+Notes on what is done:
+
+- Milestone 1: `REINDEX DATABASE` ran. `ALTER DATABASE … REFRESH COLLATION VERSION` cannot run, because the old Alpine
+  image never recorded a version. It only writes a label; the rebuilt indexes are what protects the data.
+- Milestone 2: the password of `efda_ai_readonly` is only in `.env`, never in the migration.
+
+## 5. How every model is made
+
+### 5.1 Clean the data
+
+- Keep lines with a USD price above zero and a decision date.
+- Extreme prices stay in the database but must not teach the model. For training, remove lines that are more than
+  50 times above or below the median of the same product and pack, when there are at least 5 prices. Count and report
+  how many. They are still scored afterwards.
+- Remove exact duplicates (same permit, product, quantity and price) from training.
+
+### 5.2 Split by time
+
+A random split would let the model see the future and look better than it is.
+
+| Set | Decision date | Lines with a USD price | Used for |
+|---|---|---|---|
+| Train | until December 2025 | 139,690 | learning |
+| Validation | January to June 2026 | 16,294 | choosing settings |
+| Test | July to December 2026 | 22,281 | one final measurement |
+
+Status 🟡. The test set is used once per model. If it is used again after a change, the report says so. 1,395 of the
+3,175 products in the test set never appear in training, so results are reported separately for known and new products.
+
+HS codes do not depend on time. They are split 80/20 by generic name, so one name is never in both sets.
+
+After the test, the final model is trained again on all data with the same settings.
+
+### 5.3 No leakage
+
+- Inputs may use only what was known on the day of the permit. "Average so far" never includes the line itself or
+  later lines.
+- The price model gets **no** input made from prices: no amount, no permit value, no average or median price, no
+  deviation. `tests/test_ml_features_no_leakage.py` fails if one appears.
+
+### 5.4 Measure against a simple baseline
+
+| Model | Baseline | Measure |
+|---|---|---|
+| Fair price | median of the same product and pack before that date; for new products, the median of the same generic name, form and pack | median percentage error; share of real prices inside the low–high range (target about 80%) |
+| Suspicious price | "more than 10 times the median" | planted errors found, false alarms (see 6.2) |
+| Demand | same month last year | WAPE (total error divided by total demand); share inside the range |
+| HS code | the most common code of the same dosage form or product type | accuracy and macro-F1, and accuracy at each confidence level |
+
+### 5.5 Save and document
+
+- **Trained model:** `ml/artifacts/<model>_<version>.joblib`. A `.joblib` file can run code when it is opened, so its
+  SHA-256 is stored in the registry and checked before loading.
+- **Registry:** a row in `ml_model_registry` with version, date, measures of model and baseline, SHA-256, random seed,
+  number of rows and the last permit used.
+- **Report:** `docs/models/<model>.md`, one page: purpose, data, inputs, results against the baseline, known limits,
+  examples.
+- Every script has a fixed random seed. Running it twice gives the same result.
+- Every script prints its peak memory.
+
+## 6. The features
+
+### 6.1 Pack sizes (#26) — milestone 4
+
+**Problem:** without the number of pieces in a pack, prices per piece cannot be compared.
+
+- The rules are improved in `etl/pack_parser.py`, not in a separate ML script. The ETL writes `pack_size` on every
+  run, so a correction made afterwards would be lost.
+- Rules only, no AI. They run on the texts of the 14,375 products and their container texts.
+- Most device lines carry no pack text. They stay at 1 piece, marked `FALLBACK`. The realistic target is the 28,634
+  medicine lines.
+- `pack_parse_confidence` keeps its values `EXACT`, `REGEX` and `FALLBACK`.
+- First deliver a report: counts before and after, 50 random changes to judge by eye, and every change of more than
+  100 times. Only after approval: run the ETL and refresh the views.
+- New rules get tests with real texts in `tests/test_pack_parser.py`.
+
+### 6.2 Fair and suspicious prices (#17, #18) — milestone 6
+
+`ml/train_price_anomaly.py` → `ml_line_item_predictions`
+
+**Fair price:** three LightGBM quantile models (10%, 50%, 90%) for the price of a single piece.
+
+- Target: the **logarithm** of the price per piece. The original `log1p` hides differences between small prices, and
+  30.5% of all prices per piece are below $1.
+- Inputs: product, generic name, manufacturer, dosage form, strength, pack size and unit, quantity, supplier country,
+  manufacturer country, shipping mode, medicine or device, month, and the fields of section 3.3. New products are
+  recognized by their other fields.
+- The low, middle and high prices must be in order. If they cross, they are sorted.
+
+**Confidence** (`pricing_confidence`), from earlier prices only:
+
+| Level | Condition |
+|---|---|
+| `HIGH` | pack size read from text (`EXACT` or `REGEX`) or a device presentation, and at least 5 earlier prices of the same product, presentation and pack |
+| `MEDIUM` | at least 5 earlier prices of the same product |
+| `LOW` | fewer than 5 |
+
+**Suspicious price:** `IsolationForest` on the logarithm of declared price ÷ fair price, the unusualness of the
+quantity, and rare importer–supplier pairs. The result is a score from 0 to 100.
+
+- `is_price_anomaly` is never true for `LOW` confidence. ✅
+- `anomaly_reasons` holds plain sentences, such as "31 times the usual price of this product".
+- Prices of the same product with different real contents, such as reagents under one general name, get a wide range
+  instead of an alarm.
+
+**Proof without known mistakes:** put 1,000 planted errors (price × 10, × 100, ÷ 10, ÷ 100, quantity and price
+swapped) into a copy of the test set. Report how many are found and how many untouched lines are flagged. Also list
+the 50 highest real scores for the owner to judge. Permits 07203/IP/2021, 07204/IP/2021 and 04879/IP/2020 must be
+among the flagged ones, or the report explains why not.
+
+### 6.3 Split orders and repeated invoices (#19) — milestone 6
+
+`ml/features.py` → `ml_permit_scores`. Calculated, not trained.
+
+- The original rule (same importer, supplier, port and day, at least 2 permits) flags 5,832 permits, 19%. That is too
+  many to be a useful alarm. 🟡 Proposed instead:
+  - **Repeated invoice:** the same pro-forma invoice number for the same importer and supplier (428 permits).
+  - **Possible split order:** at least 3 permits of the same importer and supplier within 7 days that contain the
+    same product.
+- Report how many permits each rule flags, with 20 examples, before it is used.
+- `split_order_flag` holds both. `anomaly_drivers` says which one and lists the related permit numbers.
+
+### 6.4 Demand forecast (#22) — milestone 7
+
+`ml/train_demand_forecast.py` → `ml_demand_forecasts`
+
+- Monthly quantities per generic name, plus one series for all medicines and one for all devices.
+- Only names with at least 12 active months (1,288 names), and of those the 150 with the most value.
+- Inputs: quantities 1, 2, 3, 6 and 12 months earlier, rolling averages, month of the year.
+- Quantities of different pack sizes are first converted to pieces. Where the unit is unclear, the series forecasts
+  permit lines or value instead, and says so.
+- The current, unfinished month is never used. Test: forecast the last 6 complete months from the data before them,
+  then repeat from 3 earlier starting points.
+- Output: 6 months ahead, with a low and a high value.
+- Names with too little history show "not enough data". 🟡 They are not combined into a forecast called "OTHER".
+
+### 6.5 Reorder timing (#23) — milestone 8
+
+`ml/train_reorder_timing.py` → `ml_reorder_predictions`. Calculated, not trained.
+
+- Pairs of importer and product with at least 3 orders on different days (10,728 pairs).
+- Usual interval = median days between orders. Next order = last order + interval. `days_overdue` counts from today.
+- `HIGH` for at least 6 regular orders, `MEDIUM` for 4 to 5, otherwise `LOW`.
+- A pair that is late by more than 3 intervals counts as stopped, not as overdue.
+- Test: predict the last known order from the earlier ones and report the error in days.
+
+### 6.6 HS codes (#27) — milestone 9
+
+`ml/train_hs_classifier.py` → `ml_product_classifications.predicted_hs_code`
+
+- Learns from the 12,568 products with an HS code. Predicts for the 131 without one.
+- 41 of the 67 codes have at least 10 products. The rarer codes (75 products) are not predicted.
+- Inputs: numbers from the search model plus word patterns (TF-IDF) of name, form and intended use. Logistic
+  regression.
+- Also reports existing codes that strongly disagree with the prediction, as a list to check. It never changes them.
+- The website always says "suggested", with the confidence.
+
+### 6.7 Company names (#25) — milestone 5
+
+`ml/entity_refiner.py`
+
+- Finds likely duplicates among the 4,670 companies: search model similarity of at least 0.90 **and** spelling
+  similarity of at least 85, same type, same country.
+- It produces a list to approve. It merges nothing by itself, because a wrong merge mixes two real companies.
+- Approved merges are stored in `etl/approved_merges.csv`, which the ETL reads. The ETL rebuilds
+  `canonical_entities` on every run, so a direct change in that table would be lost.
+
+### 6.8 Suppliers and products bought together (#29) — milestone 10
+
+`ml/build_recommender.py` → `ml_supplier_recommendations`, `ml_product_cooccurrence`. Calculated in SQL, not trained.
+
+- A product ID belongs to one brand, so almost no product ID has two suppliers with 3 prices. Suppliers are therefore
+  compared across products with the **same generic name, dosage form, strength and pack size**. For devices only the
+  generic name is available, so the result is marked as less certain.
+- At least 3 prices per supplier. Ranked by median price per piece and by how recent the prices are.
+  `avg_freight_pct` stays empty.
+- Suppliers without a permit in the last 24 months are not suggested.
+- The website says "seen at lower prices", not "verified": the data does not show quality.
+- Bought together: product pairs in the same permit, at least 5 permits, ranked by how much more often than chance.
+
+### 6.9 Smart search (#28) — milestone 10
+
+`ml/build_embeddings.py` → `product_embeddings`
+
+- Text: brand, generic name, dosage form, strength, intended use and indication.
+- Results combine meaning with normal text search, so exact names and codes always come first.
+- Test: 30 written questions with known right answers. Report how often the right product is in the first 10.
+
+### 6.10 Scoring and model health (#32) — milestone 11
+
+- `ml/score_all.py` writes all scores. With `--only-new` it scores only new permits, but reads the last 7 days and the
+  stored history (`ml/artifacts/historical_stats.parquet`) around them. `tests/test_ml_scoring_context.py` proves that
+  this gives the same result as a full run.
+- Scoring never overwrites `auditor_feedback`.
+- `ml/drift_monitor.py` compares the last 90 days with the training data (PSI). Above 0.2 the model is marked
+  "retrain". The original 30 days contain too few lines for some groups.
+- People mark an alert `CONFIRMED` or `FALSE_POSITIVE`. After 200 marks, the report shows the real false alarm rate.
+- **Dependency check** 🟡: medicines that depend on one supplier or one country for more than 80% of their value.
+
+## 7. Automatic updates — milestone 12
+
+`scripts/run_incremental_sync.py`
+
+`--mode import-dir` (default):
+
+1. Read new `.json`, `.jsonl` or `.csv` files in `data/imports/`.
+2. Check every record with `PermitDetailEnvelope` (`scraper/domain/schemas.py`). Bad records go to
+   `data/imports/rejected/` with the reason.
+3. Insert new permits with `ON CONFLICT (id) DO NOTHING`. Existing permits are never changed.
+4. Move the file to `data/imports/processed/`.
+
+`--mode authorized-api`: 1 worker, a random pause of 2.5 to 5 seconds, stops at the first page without new permits.
+
+When there are new permits, in this order:
+
+1. `etl.normalize_permits --permit-ids …`. This option does not exist yet and is built in this milestone. New company
+   names must be matched against **all** existing names, not only the new ones.
+2. `ml.build_embeddings --only-new`
+3. `ml.score_all --only-new`
+
+If a step fails, the permits stay and the next run continues from there.
+
+## 8. API and website
+
+### 8.1 API (milestones 13 and 14)
+
+| Endpoint | Lowest role |
+|---|---|
+| `GET /api/v1/ml/watchlist?tab=price\|split\|invoice` | ANALYST |
+| `POST /api/v1/ml/estimate-price` | ANALYST |
+| `POST /api/v1/ml/feedback` | ANALYST |
+| `GET /api/v1/ml/forecasts` | VIEWER |
+| `GET /api/v1/ml/models` | DATA_SCIENTIST |
+| `POST /api/v1/ml/reload` | ADMIN |
+| `GET /api/v1/ai/semantic-search` | VIEWER |
+| `GET /api/v1/ai/briefing` | VIEWER |
+| `POST /api/v1/ai/chat` (stream) | ANALYST |
+
+- Price bands and alerts inside permit details follow the same role rule as the watchlist.
+- `backend/services/ml_service.py` loads the active models when first needed. A reload prepares the new models first and
+  then swaps them in one step, so no request sees a half-loaded model.
+- A second, read-only connection pool (`ai_pool`) uses `efda_ai_readonly`.
+- The backend runs in Docker, Ollama on Windows. In the container the address is
+  `http://host.docker.internal:11434`, set with `OLLAMA_BASE_URL`. The image must include `ml/` (add it to
+  `.dockerignore`'s allow list), and `ml/models` and `ml/artifacts` are mounted.
+- Every request appears in the audit log, like all others.
+
+### 8.2 Website (milestones 13 and 14)
+
+| Page | Change |
+|---|---|
+| `/ml-watchlist` (new) | Tabs: prices, split orders, repeated invoices. Buttons: confirm, false alarm. |
+| `/permits/[id]` | Low–normal–high price next to the declared one, reasons, other suppliers |
+| `/` | Column with the alert score, switch for smart search |
+| `/medicines`, `/medical-devices` | Forecast, other suppliers |
+| `/analytics/trends` | Forecast with its range |
+| `/analytics/overview` | Briefing |
+| `/entities/agents/[id]` | Due and overdue reorders |
+| `/entities/products/[id]` | Suggested HS code, other suppliers, bought together |
+| `/ai-analyst` (new) | Chat, smart search, briefing |
+| `/admin/models` (new) | Results against the baseline, drift, reload button |
+
+Every score shows its confidence and a short explanation in plain words.
+
+## 9. Chatbot (#30) and briefing (#31) — milestone 14
+
+`backend/services/ai_service.py`
+
+### 9.1 Speed
+
+Measured on this laptop: 3 to 4 tokens per second. A realistic first question takes about 70 seconds, the next one
+about 18. Therefore:
+
+1. **Common questions without AI:** at least 15 ready-made queries (top suppliers, price alerts, forecasts, overdue
+   reorders), recognized by the search model and answered in about a second.
+2. **Results first:** the table is shown as soon as the query is done. The explanation follows.
+3. **Repeated questions** come from saved results until the data changes.
+4. The model stays in memory for 30 minutes during a chat 🟡, instead of 2. It uses 3.2 GB.
+
+### 9.2 Steps for a free question
+
+1. **Find the real names:** look up products and companies from the question in `product_embeddings` and by spelling,
+   and give the exact names to the model. The API does this with its own connection, because the AI login cannot read
+   `canonical_entities`.
+2. **Write the query:** `qwen3:4b` answers in a fixed JSON format (`{"sql": …}`). Without it, the model thinks out loud
+   instead of answering. The instructions contain the columns, 8 examples and the rule `NULLS LAST` when sorting.
+3. **Check it** (9.3). If PostgreSQL reports an error, the model gets the message and one second try.
+4. **Answer from the rows only.** Numbers come from the table, not from the model's memory. The query can be opened
+   below the answer.
+5. If nothing is found or the question is not about this data, the chatbot says so.
+
+### 9.3 Safety check with `sqlglot`
+
+- Exactly one statement, and it is a `SELECT` or `UNION`.
+- No `INSERT`, `UPDATE`, `DELETE`, `DROP`, `ALTER`, `CREATE`, `COMMAND`, `COMMIT`, `SELECT … INTO` or locking.
+- Only these tables: `v_ai_permits`, `v_ai_line_items`, `ml_demand_forecasts`, `ml_supplier_recommendations`,
+  `ml_reorder_predictions`, `product_embeddings`. Names defined with `WITH` inside the query are allowed.
+- No functions starting with `pg_`, `lo_` or `dblink`, and no `set_config`.
+- At most 200 rows.
+- It runs with the read-only login, in a read-only transaction, for at most 5 seconds.
+
+Words are never searched as text: `ILIKE '%ALTERNATIVE%'` must pass, `DROP TABLE` must not.
+
+Texts from the database can contain instructions. They are given to the model as data, and the check above applies to
+every query, whoever caused it.
+
+### 9.4 Memory of the conversation
+
+`qwen3:4b` forgets everything after each answer. 🟡 Proposed: send the last 3 questions and queries of the same chat
+along, so "and for 2025?" works. Chats are not saved between visits.
+
+### 9.5 Briefing
+
+`ml/build_executive_briefing.py` → `ml_executive_briefings`. All numbers come from SQL and are placed into the text by
+the program. The model only writes the connecting sentences. Created on request or once a week, then shown from
+storage.
+
+## 10. Waiting for the owner's OK
+
+| # | Question | Proposal |
+|---|---|---|
+| 1 | Drop the freight model (#24)? | Yes: no freight data since May 2021 |
+| 2 | Add the unused fields of section 3.3? | Yes |
+| 3 | Split by time as in section 5.2? | Yes |
+| 4 | Replace the split order rule that flags 19% of permits (6.3)? | Yes, with the two rules in 6.3 |
+| 5 | Show "not enough data" instead of a forecast called "OTHER" (6.4)? | Yes |
+| 6 | Keep the chat model in memory for 30 minutes during a chat (9.1)? | Yes |
+| 7 | Remember only the current chat (9.4)? | Yes |
+| 8 | Add the dependency check (6.10)? | Yes |
+
+Questions 1 to 3 are needed before milestone 4 to 6, the others only before their own milestone.
+
+## 11. What changed from the first version, and why
+
+**Decided by the owner on 25 December 2026**
+
+- #20 clearance time and #21 rejection risk dropped, with their website parts and the SHAP library.
+- #29 without approval rate. #27 without therapeutic class. #26 without AI.
+- `pricing_confidence` added to #17 and #18.
+- Generic name and medicine/device replace `product_category`, which has no names in the source.
+- ML before the chatbot. The chatbot works offline and in three steps.
+
+**Corrected because the project had moved on**
+
+- Migration number 008 instead of 005. `scraper/` instead of `src/`.
+- `/analytics` is now separate pages, and `/medicines` and `/medical-devices` exist.
+- `predicted_hs_code` is the real code as text.
+- `LLM_ASSISTED` removed: the database does not allow that value and no AI is used for packs.
+- The backend runs in Docker and reaches Ollama through `host.docker.internal`.
+
+**Corrected because the first version would not have worked**
+
+- Pack sizes and company merges are fixed in the ETL. Otherwise the next ETL run would undo them.
+- The logarithm instead of `log1p` for small prices.
+- Suppliers are compared across equal products, because a product ID almost never has two suppliers.
+- `--permit-ids` does not exist in the ETL yet and is now part of milestone 12.
+- Reloading models: the first version said both "ADMIN" and "ADMIN / DATA_SCIENTIST". ADMIN only.
+
+**Added**
+
+- Time split, baselines, planted errors, model reports, SHA-256 check of model files, tests for each milestone.
+- Fixed answer format, ready-made questions and extra query checks for the chatbot.
+
+## 12. Files
 
 ```text
-efda-scrapper/
-├── docker-compose.yml                    # UPGRADE image: postgres:16-alpine -> pgvector/pgvector:pg16
-├── pyproject.toml                        # ADD [ml] deps: lightgbm, scikit-learn, polars, pyarrow, shap, joblib, fastembed, sqlglot, httpx
-├── migrations/
-│   └── 005_ml_and_ai.sql                 # ALL 10 ml_*/vector tables, 2 flattened v_ai_* views, efda_ai_readonly role
-│
-├── scripts/
-│   └── run_incremental_sync.py           # Incremental delta ingestion (--mode import-dir | --mode authorized-api)
-│
-├── ml/                                   # Training, Scoring, Refining & Embedding Jobs
-│   ├── __init__.py
-│   ├── config.py                         # Paths, model version tags, thresholds, Ollama URL
-│   ├── features.py                       # Context-aware feature engineering from normalized_* tables
-│   ├── train_price_anomaly.py            # Features #17 & #18 (Quantile LightGBM + IsolationForest, zero circularity)
-│   ├── train_risk_delay.py               # Features #20, #21 & #24 (Clearance, Rejection, Freight + Chunked TreeSHAP)
-│   ├── train_demand_forecast.py          # Feature #22 (LightGBM 3–6 mo forecast; INNs/cats >= 12 active months)
-│   ├── train_reorder_timing.py           # Feature #23 (Inter-order interval + expiry_at survival heuristic)
-│   ├── train_hs_classifier.py            # Feature #27 (TF-IDF + bge-small embeddings -> HS Code / ATC class)
-│   ├── entity_refiner.py                 # Feature #25 (bge-small cosine + rapidfuzz refinement on canonical_entities)
-│   ├── fallback_pack_extractor.py        # Feature #26 (Enhanced regex + qwen3:4b JSON pass ONLY on FALLBACK rows)
-│   ├── build_recommender.py              # Feature #29 (In-SQL co-occurrence + Bayesian supplier rank min N>=3)
-│   ├── build_embeddings.py               # Feature #28 (fastembed bge-small-en-v1.5 -> product_embeddings)
-│   ├── build_executive_briefing.py       # Feature #31 (Generates cached weekly/on-demand summary via qwen3:4b)
-│   ├── drift_monitor.py                  # Feature #32 (Computes PSI feature drift & updates ml_model_registry)
-│   ├── score_all.py                      # Batch scoring (--only-new uses 7-day + historical stats context window)
-│   └── artifacts/                        # Saved .joblib models + historical_stats.parquet (< 100 MB total)
-│
-├── backend/
-│   ├── core/config.py                    # ADD ML_ARTIFACTS_DIR, OLLAMA_BASE_URL, OLLAMA_MODEL=qwen3:4b, AI_READONLY_DATABASE_URL
-│   ├── db/pool.py                        # ADD separate read-only ai_pool using efda_ai_readonly credentials
-│   ├── schemas/
-│   │   ├── ml.py                         # Pydantic DTOs for watchlist, estimate-price, forecasts, recommendations, feedback, models
-│   │   └── ai.py                         # Pydantic DTOs for semantic search, chat request, executive briefing
-│   ├── repositories/
-│   │   ├── ml_repo.py                    # Parameterized SQL queries for ml_* tables & feedback updates
-│   │   └── ai_repo.py                    # pgvector cosine search + read-only SQL execution via ai_pool
-│   ├── services/
-│   │   ├── ml_service.py                 # Lazy thread-safe .joblib loader + live estimate_price() + reload_models()
-│   │   └── ai_service.py                 # sqlglot AST validator + v_ai_* few-shot prompt + Ollama SSE streaming
-│   └── routers/
-│       ├── ml_insights.py                # /api/v1/ml/*
-│       └── ai_analyst.py                 # /api/v1/ai/*
-│
-├── web/src/
-│   ├── lib/validators/
-│   │   ├── ml.schema.ts                  # Zod schemas for ML Server Actions
-│   │   └── ai.schema.ts                  # Zod schemas for AI Server Actions
-│   ├── actions/
-│   │   ├── ml.actions.ts                 # Watchlist, Price Estimator, Risk/SHAP, Forecasts, Recommendations, Feedback, Reload
-│   │   └── ai.actions.ts                 # Semantic Search, Executive Briefing
-│   ├── app/
-│   │   ├── (dashboard)/
-│   │   │   ├── page.tsx                  # UPDATE: Add Semantic AI Search toggle + Anomaly & Risk columns
-│   │   │   ├── permits/[id]/page.tsx     # UPDATE: Add Fair-Price Band, SHAP Risk Drivers, Freight Flag, Supplier Alternatives
-│   │   │   ├── analytics/page.tsx        # UPDATE: Overlay 6-Mo Demand Forecast bands + Executive Briefing Card
-│   │   │   ├── entities/agents/[id]/page.tsx   # UPDATE: Add Reorder Timing Predictions card
-│   │   │   ├── entities/products/[id]/page.tsx # UPDATE: Add Missing HS/ATC badge + Alternative Suppliers & Accessories
-│   │   │   ├── ml-watchlist/page.tsx     # NEW: Over/Under-Invoicing, Split-Order & Freight Audit Queue + Feedback buttons
-│   │   │   └── ai-analyst/page.tsx       # NEW: Semantic Search + Streaming "Ask EFDA AI" Chat + Executive Briefing
-│   │   ├── (admin)/admin/models/page.tsx # NEW: Model Health, PSI Drift, Metrics & "Reload Models" Button
-│   │   └── api/ai/chat/route.ts          # ONLY NEW Route Handler: Proxies FastAPI SSE stream w/ HttpOnly auth cookie
-│   └── components/ml/                    # FairPriceBandBadge, ShapDriversCard, ForecastChartOverlay, WatchlistTable, AiChatDrawer
-│
-└── tests/
-    ├── test_ml_features_no_leakage.py    # Asserts zero price-target circularity in price quantile features
-    ├── test_ml_scoring_context.py        # Proves score_all --only-new computes split_order_flag & deviation accurately
-    ├── test_sqlglot_guard.py             # Proves DROP/UPDATE/multi-stmt blocked while ILIKE '%ALTERNATIVE%' allowed
-    ├── test_ml_rbac_reload.py            # Verifies RBAC on feedback/reload + hot-swap + efda_ai_readonly isolation
-    └── test_ai_endpoints.py              # Mocks Ollama HTTP + pgvector query
-2. Step-by-Step Database Upgrade & Schema (migrations/005_ml_and_ai.sql)
-Step 2.1 Safe PostgreSQL Image Upgrade (Alpine musl → Debian glibc)
-Execute these exact steps before applying 005_ml_and_ai.sql:
-Take a safety backup:
-Powershell
-docker exec efda_postgres pg_dump -U postgres -d efda_scraper -F c -Z 9 -f /tmp/pre_phaseb.dump
-docker cp efda_postgres:/tmp/pre_phaseb.dump .\efda_pre_phaseb.dump
-docker exec efda_postgres rm /tmp/pre_phaseb.dump
-Update docker-compose.yml image from postgres:16-alpine to pgvector/pgvector:pg16 (keeping the exact pgdata volume and 5433:5432 port).
-Restart container (docker compose up -d) and immediately fix OS C-library collation differences before enabling vector:
-SQL
-Step 2.2 Complete DDL (migrations/005_ml_and_ai.sql)
-Create all 10 tables, 2 flattened views, and the read-only AI database role:
-SQL
-3. Incremental Sync Specification (scripts/run_incremental_sync.py)
-Supports --mode import-dir (default, safe for production) and --mode authorized-api (only when configured with an authorized/whitelisted endpoint).
-import-dir workflow:
-Scans data/imports/ for new .json, .jsonl, or .csv permit export batches.
-Validates each record with PermitDetailEnvelope (src/domain/schemas.py).
-Inserts new permits into permits (ON CONFLICT (id) DO NOTHING), tracking newly inserted permit_ids.
-Moves processed import files to data/imports/processed/.
-authorized-api workflow:
-Fetches existing_ids from permits.
-Requests POST /api/ImportPermit/List (start=0, length=100), stops as soon as all IDs on a page already exist in Postgres, fetches GET /api/ImportPermit/{id} with 1 worker and 2.5–5.0s random delay for new IDs only.
-Automatic Downstream Refresh: Whenever len(new_ids) > 0, automatically triggers in order:
-etl.normalize_permits --permit-ids <new_ids> (normalizes new rows & refreshes mv_* views)
-ml.build_embeddings --only-new
-ml.score_all --only-new
-4. Complete 16-Feature ML & Local AI Matrix (Features #17–#32)
-#	Feature	Exact Script & Algorithm (16 GB RAM Safe)	DB Output	FastAPI Endpoint & RBAC	Next.js Server Action & UI Surface
-17	Pack-Normalized Fair Unit-Price Estimator	ml/train_price_anomaly.py: LightGBMRegressor (quantile α=0.10, 0.50, 0.90) predicting log1p(base_unit_price_usd) from (product_id, pack_size, dosage_strength_val, quantity, supplier_country, mfg_country, shipping_mode, decision_month). Zero price-derived inputs.	ml_line_item_predictions	POST /api/v1/ml/estimate-price (ANALYST+) + embedded in permit detail	estimatePriceAction + FairPriceBandBadge on /permits/[id] line items + What-If calculator modal
-18	Over/Under-Invoicing Radar	ml/train_price_anomaly.py: Compute price_deviation_ratio = declared / P50 after #17, feed (log_deviation, freight_pct, qty_zscore, rare_pair_flag) into IsolationForest → 0–100 anomaly_score.	ml_line_item_predictions + ml_permit_scores	GET /api/v1/ml/watchlist (ANALYST+)	getWatchlistAction → /ml-watchlist Audit Queue + Anomaly pill in PermitsDataTable
-19	Split-Order & Duplicate Invoice Detector	ml/features.py + score_all.py: Window SQL over 7-day context (COUNT(*) OVER (PARTITION BY canonical_agent_id, canonical_supplier_id, port_short, DATE(decision_at)) >= 2 OR duplicate performa_invoice_number) + IsolationForest.	ml_permit_scores.split_order_flag	GET /api/v1/ml/watchlist?tab=split (ANALYST+)	getWatchlistAction → /ml-watchlist Split-Order tab + badge on /permits/[id]
-20	Clearance Lead-Time Predictor	ml/train_risk_delay.py: LightGBMRegressor predicting clearance_hours from (port, submodule, is_esw, line_item_count, amount_usd, agent_prior_avg_hours, month).	ml_permit_scores.predicted_clearance_hours	Embedded in GET /api/v1/permits/{id} (VIEWER+)	Predicted Clearance ETA badge on /permits/[id]
-21	Rejection Risk + Chunked TreeSHAP	ml/train_risk_delay.py: LightGBMClassifier (status_code != 'APR') + shap.TreeExplainer computed in 1,000-row chunks (only for permits with rejection_risk_prob >= 0.25 to protect 16 GB RAM).	ml_permit_scores.rejection_risk_prob, top_risk_drivers	Embedded in GET /api/v1/permits/{id} + /ml/watchlist	ShapDriversCard (top 3 human-readable risk factors) on /permits/[id]
-22	National Demand Forecaster (3–6 Mo)	ml/train_demand_forecast.py: LightGBM lag (1,2,3,6,12), rolling mean & month-of-year features. Filter strictly to top 150 INNs & product_category groups with >= 12 active months; group long tail into "OTHER".	ml_demand_forecasts	GET /api/v1/ml/forecasts?series_type=... (VIEWER+)	getForecastsAction → dashed forecast + P10–P90 band overlaid on /analytics Line Chart
-23	Importer Reorder Timing Predictor	ml/train_reorder_timing.py: Computes per-(canonical_agent_id, product_id) order intervals (where order_count >= 3), median cycle, expiry_at survival adjustment, and days_overdue.	ml_reorder_predictions	GET /api/v1/entities/agents/{id} (ANALYST+)	"Upcoming / Overdue Reorders" table on /entities/agents/[id]
-24	Freight & Landed-Cost Estimator	ml/train_risk_delay.py: LightGBMRegressor predicting expected freight_pct from (supplier_country, port, shipping_mode, submodule, product_subtotal_usd). Flags freight_anomaly_flag when actual > 2.5x expected (and freight_usd > 500).	ml_permit_scores.expected_freight_pct, freight_anomaly_flag	Embedded in /permits/{id} & /ml/watchlist	Logistics Anomaly badge on /permits/[id] & /ml-watchlist
-25	AI-Enhanced Entity Deduplication	ml/entity_refiner.py: Embeds canonical_entities.canonical_name with bge-small (384-dim) + rapidfuzz ratio (>= 0.90 cosine + >= 85 fuzzy within same entity_type & country) to suggest/merge residual variants.	Updates canonical_entities	Runs in ml/ batch pipeline	Reflected cleanly across all Entity 360° profiles & charts
-26	Fallback Pack/Dosage Auto-Extractor	ml/fallback_pack_extractor.py: Runs enhanced regex + optional qwen3:4b structured JSON extraction strictly on rows where pack_parse_confidence = 'FALLBACK' (capped batch, OLLAMA_KEEP_ALIVE=2m).	Updates normalized_line_items (pack_size, pack_unit, pack_parse_confidence='LLM_ASSISTED')	Runs in ml/ batch pipeline	Improved packaging accuracy across /analytics & /permits/[id]
-27	Missing HS Code & ATC Auto-Classifier	ml/train_hs_classifier.py: Trains LogisticRegression / LightGBM over concatenated bge-small 384-dim embeddings + TF-IDF on labeled products (hs_code_id IS NOT NULL), predicts missing hs_code_id & pharmacological_class.	ml_product_classifications	GET /api/v1/entities/products/{id} (ANALYST+)	"Suggested HS / Therapeutic Class (AI)" badge w/ confidence on /entities/products/[id]
-28	Semantic Search (pgvector)	ml/build_embeddings.py: Embeds brand_name + generic_name + inn_name + intended_use + dosage_form + product_category via fastembed (BAAI/bge-small-en-v1.5, 384-dim).	product_embeddings (HNSW index)	GET /api/v1/ai/semantic-search?q=... (VIEWER+)	semanticSearchAction → "Semantic AI Search" toggle in PermitsDataTable & /ai-analyst
-29	Alternative Supplier & Accessory Recommender	ml/build_recommender.py: Computes ml_product_cooccurrence purely in PostgreSQL SQL (JOIN + GROUP BY). Ranks alternative suppliers per (product_id, pack_size) requiring sample_count >= 3 and Bayesian-smoothed approval rate: (approvals + 5*global_mean)/(total + 5).	ml_supplier_recommendations + ml_product_cooccurrence	Embedded in GET /api/v1/entities/products/{id} & /permits/{id}	getProductRecommendationsAction → "Verified Lower-Cost Suppliers & Compatible Accessories" cards
-30	"Ask EFDA AI" Streaming Analyst	backend/services/ai_service.py: Ollama qwen3:4b + v_ai_permits & v_ai_line_items flattened views + 8 few-shot examples + sqlglot AST validator + pgvector semantic fallback, streamed over SSE.	Queries efda_ai_readonly	POST /api/v1/ai/chat (SSE, ANALYST+)	/api/ai/chat/route.ts SSE proxy → /ai-analyst streaming chat + SQL citation collapsible
-31	Automated Executive AI Briefing	ml/build_executive_briefing.py: Queries top SQL KPIs, top 5 anomaly alerts, price spikes, and port bottlenecks → formats prompt to qwen3:4b → caches Markdown in ml_executive_briefings.	ml_executive_briefings	GET /api/v1/ai/briefing (VIEWER+)	getExecutiveBriefingAction → Briefing card on /analytics & /ai-analyst
-32	Model Health, Drift & Auditor Feedback Workbench	ml/drift_monitor.py: Computes Population Stability Index (PSI) between training baseline and recent 30 days; stores metrics in ml_model_registry. Human auditors mark permits CONFIRMED / FALSE_POSITIVE. Hot-reload via POST /api/v1/ml/reload.	ml_model_registry + ml_permit_scores.auditor_feedback	GET /api/v1/ml/models (DATA_SCIENTIST+), POST /api/v1/ml/feedback (ANALYST+), POST /api/v1/ml/reload (ADMIN)	(admin)/admin/models/page.tsx + Feedback buttons on /ml-watchlist
-5. Mandatory Implementation Safeguards (ml/ & backend/)
-5.1 Context-Aware Scoring (ml/score_all.py --only-new)
-When --only-new is passed:
-Do NOT evaluate split_order_flag or agent_prior_avg_hours on isolated new rows alone.
-Always query a context window (all normalized_permits from the last 7 days + pre-computed ml/artifacts/historical_stats.parquet containing per-product median prices, per-agent approval history, and per-manufacturer rejection rates).
-Compute features across the context window, then execute INSERT ... ON CONFLICT DO UPDATE strictly for the target new_permit_ids and their line_item_ids.
-5.2 Thread-Safe Model Hot-Reload (backend/services/ml_service.py)
-MlService holds _models: dict[str, Any] protected by threading.RLock() (and asyncio.Lock around reload).
-POST /api/v1/ml/reload (restricted strictly to ADMIN / DATA_SCIENTIST) reads the latest is_active = TRUE rows from ml_model_registry, loads the new .joblib artifacts into a temporary dictionary, and swaps the reference atomically so live requests never see half-loaded models or require a FastAPI restart.
-5.3 Safe Text-to-SQL Guard (backend/services/ai_service.py)
-Implement exact AST validation with sqlglot (never naive substring checks):
-Strip markdown fences (```sql ... ```) from qwen3:4b output.
-Parse via trees = sqlglot.parse(sql_text, read="postgres").
-Reject (400) if len(trees) != 1 or not isinstance(trees[0], (sqlglot.exp.Select, sqlglot.exp.Union)).
-Walk every AST node (for node in trees[0].walk():):
-Reject if any node is Insert, Update, Delete, Drop, Alter, Create, Command, or Commit.
-Reject if any Table node references a table outside the explicit allowlist: {"v_ai_permits", "v_ai_line_items", "ml_demand_forecasts", "ml_supplier_recommendations", "ml_reorder_predictions", "product_embeddings"}.
-Enforce LIMIT 200 on the root AST node (trees[0] = trees[0].limit(200) if no smaller limit is set).
-Execute via ai_pool (efda_ai_readonly credentials) inside a read-only transaction with SET LOCAL statement_timeout = '5000'; and stream the explanation via SSE.
-6. Next.js Integration Rules (web/)
-Server Actions (src/actions/ml.actions.ts, src/actions/ai.actions.ts):
-Validate all arguments with Zod (ml.schema.ts, ai.schema.ts), forward HttpOnly auth cookies via backendFetch, and return ActionResult<T>.
-Single Streaming Proxy (src/app/api/ai/chat/route.ts):
-Reads access_token cookie via await cookies(), forwards POST body to FastAPI POST /api/v1/ai/chat, and returns a ReadableStream with Content-Type: text/event-stream.
-UI Components (src/components/ml/):
-PermitsDataTable.tsx: Add "Semantic Search" toggle (calls semanticSearchAction to get matching permit_ids and filter cleanly) + Anomaly Score & Risk columns.
-/permits/[id]/page.tsx: Render FairPriceBandBadge (P10 | P50 | P90 vs declared), ShapDriversCard, FreightAnomalyBadge, PredictedEtaBadge, and AlternativeSuppliersCard.
-/ml-watchlist/page.tsx: Filterable tabs (Price Outliers, Split Orders, Freight Anomalies, High Rejection Risk) + Auditor Feedback buttons (Confirm Anomaly / Mark False Positive).
-/ai-analyst/page.tsx: Executive Briefing card at top + Semantic Search panel + Streaming "Ask EFDA AI" chat showing both natural-language answer, rendered data table, and collapsible verified SQL query.
-(admin)/admin/models/page.tsx: Protected by (admin) layout + role check (ADMIN / DATA_SCIENTIST), displaying ml_model_registry accuracy metrics, PSI drift alerts, and "Hot-Reload Models" action button.
-7. Mandatory Execution & Verification Gates
-Gate	Exact Commands & Checks	Pass Criteria
-Gate 1: Safe DB Upgrade	Safety pg_dump → switch to pgvector/pgvector:pg16 → REINDEX DATABASE efda_scraper; → ALTER DATABASE efda_scraper REFRESH COLLATION VERSION; → apply 005_ml_and_ai.sql	permits count unchanged (30,654+); vector extension active; efda_ai_readonly fails if querying users or permits.
-Gate 2: Incremental Sync	python -m scripts.run_incremental_sync --mode import-dir (test with sample batch)	New permits flow automatically through etl.normalize_permits → build_embeddings --only-new → score_all --only-new.
-Gate 3: Offline ML & Embeddings	Stop/unload Ollama (OLLAMA_KEEP_ALIVE=2m), then run train_price_anomaly, train_risk_delay, train_demand_forecast, train_reorder_timing, train_hs_classifier, entity_refiner, build_recommender, build_embeddings, score_all, drift_monitor	Peak RAM stays well below system limit (< 4 GB Python peak); all models registered in ml_model_registry; all product_embeddings populated; ml_product_cooccurrence populated via SQL.
-Gate 4: Backend Tests	pytest tests/test_ml_features_no_leakage.py tests/test_ml_scoring_context.py tests/test_sqlglot_guard.py tests/test_ml_rbac_reload.py tests/test_ai_endpoints.py	100% pass: zero target leakage, context-aware --only-new, sqlglot allows 'ALTERNATIVE' & blocks 'DROP', POST /api/v1/ml/reload hot-swaps models, RBAC enforced.
-Gate 5: Full UI & End-to-End	cd web && npx tsc --noEmit && npm run build; start Ollama qwen3:4b; test live in Chrome	Semantic search, /ml-watchlist + feedback, /permits/[id] ML badges & alternatives, /analytics forecast overlay, /ai-analyst SSE chat, and /admin/models reload all work cleanly with zero errors.
+etl/pack_parser.py                     better pack rules (#26)
+etl/approved_merges.csv                approved company merges (#25)
+etl/normalize_permits.py               extra fields; --permit-ids
+migrations/009_ml_inputs.sql           columns for the extra fields
+ml/config.py                           paths, model names, limits                     exists
+ml/features.py                         inputs of the models, split orders
+ml/train_price_anomaly.py              #17, #18
+ml/train_demand_forecast.py            #22
+ml/train_reorder_timing.py             #23
+ml/train_hs_classifier.py              #27
+ml/entity_refiner.py                   #25
+ml/build_recommender.py                #29
+ml/build_embeddings.py                 #28
+ml/score_all.py, ml/drift_monitor.py   #32
+ml/build_executive_briefing.py         #31
+ml/models/, ml/artifacts/              downloaded and trained models, not in git
+docs/models/*.md                       one report per model
+scripts/download_ai_models.py          exists
+scripts/run_incremental_sync.py        milestone 12
+backend/schemas|repositories|services  ml.py, ai.py / ml_repo.py, ai_repo.py / ml_service.py, ai_service.py
+backend/routers                        ml_insights.py, ai_analyst.py
+web/src/actions, web/src/lib/validators   ml and ai actions with their Zod schemas
+web/src/components/ml/                 price band, reasons, forecast, watchlist, chat
+web/src/app/api/ai/chat/route.ts       the only new route handler
+```
+
+Python packages: `lightgbm`, `scikit-learn`, `polars`, `pyarrow`, `joblib`, `fastembed`, `sqlglot`. The ones the API
+needs while running go into the main dependencies, the rest into the extra `ml`.
+
+## 13. How each milestone is verified
+
+Every milestone ends with: all Python tests pass, `ruff` and `mypy` are clean, the raw tables are unchanged, a commit,
+and a report to the owner.
+
+| Milestone | Extra checks |
+|---|---|
+| 4 Pack sizes | Before and after counts, 50 random examples, `etl.verify_data` matches |
+| 5 Company names | List of suggestions approved line by line; totals unchanged after merging |
+| 6 Prices | `tests/test_ml_features_no_leakage.py`; results against the baseline; planted errors; top 50 list |
+| 7 Demand | Results against "same month last year" from 4 starting points |
+| 8 Reorders | Error in days on the last known order; 20 examples |
+| 9 HS codes | Results per confidence level; the 131 suggestions as a list |
+| 10 Suppliers, search | 20 examples; the 30 test questions |
+| 11 Scoring | `tests/test_ml_scoring_context.py`; every scored line belongs to a permit; feedback survives a new run |
+| 12 Updates | Sample file: new permits arrive, existing ones do not change, a broken file is rejected |
+| 13 API, website | `tests/test_ml_rbac_reload.py`; `tsc`, `eslint`, build; pages checked in a browser per role |
+| 14 Chatbot | `tests/test_sqlglot_guard.py`, `tests/test_ai_endpoints.py`; 30 real questions with known answers; times measured |
+| 15 Offline | Wi-Fi off: search, chat, watchlist and forecasts work |
